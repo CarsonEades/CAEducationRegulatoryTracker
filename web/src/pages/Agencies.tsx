@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import { supabase } from "../supabase";
 import type { Agency, CrawlLogRow, Program } from "../types";
+import { TranscriptStats } from "./Transcripts";
 import { fmtDateTime, must, programPath, useLoad } from "../util";
 
 /** Health of each source: whether its last checks worked, what it found, and any warnings
@@ -31,13 +32,14 @@ export default function Agencies({ program }: { program: Program }) {
 
   return (
     <>
-      <h1>{budget ? "Tracker health" : "Agencies"}</h1>
+      <h1>{budget || program === "transcripts" ? "Tracker health" : "Agencies"}</h1>
       <p className="muted">
         {problems === 0 ? "Every source's last check worked." : `${problems} source(s) need a look.`}{" "}
         A source is <b>failing</b> after 3 failed checks in a row (admins are emailed); check it by hand until
         it's fixed. <b>Warnings</b> mean the check worked but something looked off. Click a source to see its
         recent requests.
       </p>
+      {program === "transcripts" && <TranscriptStats />}
       <table className="agencies">
         <thead>
           <tr><th>Source</th><th>To review</th><th>Last checked</th><th>Last successful</th><th>Found</th><th>Health</th></tr>

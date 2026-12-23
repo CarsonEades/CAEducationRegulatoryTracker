@@ -2,6 +2,7 @@ import { useState } from "react";
 import { supabase } from "../supabase";
 import type { Agency, PostingRow, Program } from "../types";
 import { StatusBadge, dateLabel, fmtDate, fmtDateTime, fmtTime, must, programPath, useLoad } from "../util";
+import { setupMessage } from "./Transcripts";
 
 type View = "needs-review" | "recent" | "upcoming" | "keyword-hits" | "all";
 
@@ -51,6 +52,7 @@ export default function Inbox({ program, agencyFilter }: { program: Program; age
   const [agency, setAgency] = useState(agencyFilter ?? "");
   const [busy, setBusy] = useState<number | null>(null);
   const budget = program === "budget";
+  const transcripts = program === "transcripts";
 
   const agencies = useLoad(async () => {
     const all = must(await supabase.from("agencies").select("*").order("name")) as Agency[];
@@ -99,12 +101,12 @@ export default function Inbox({ program, agencyFilter }: { program: Program; age
     return (
       <li key={p.id}>
         <div className="row-main">
-          <StatusBadge status={p.status} />
+          {!(transcripts && p.status === "baseline") && <StatusBadge status={p.status} />}
           {showAgency && <span className="badge agency" title={p.agency_name}>{p.agency_short_name}</span>}
           <a href={`#/posting/${p.id}`} className="title">{p.title}</a>
           {p.meeting_date && (
             <span className="muted" title={dateLabel(p.kind, p.program)}>
-              {budget && <>{dateLabel(p.kind, p.program)} </>}{fmtDate(p.meeting_date)}
+              {(budget || transcripts) && <>{dateLabel(p.kind, p.program)} </>}{fmtDate(p.meeting_date)}
               {p.start_time && <> · {fmtTime(p.start_time)}</>}
             </span>
           )}
@@ -133,7 +135,9 @@ export default function Inbox({ program, agencyFilter }: { program: Program; age
   }
 
   const failing = (agencies.data ?? []).filter((a) => a.consecutive_failures >= 3);
-  const views: [View, string][] = budget
+  const views: [View, string][] = transcripts
+    ? [["needs-review", "New mentions"], ["keyword-hits", "All keyword mentions"], ["recent", "All hearings by date"]]
+    : budget
     ? [["needs-review", "Needs review"], ["recent", "All items by date"], ["upcoming", "Upcoming hearings"],
        ["keyword-hits", "Keyword hits"], ["all", "By committee"]]
     : [["needs-review", "Needs review"], ["recent", "Recent items"], ["keyword-hits", "Keyword hits"],
@@ -154,7 +158,7 @@ export default function Inbox({ program, agencyFilter }: { program: Program; age
           ))}
         </div>
         <select value={agency} onChange={(e) => setAgency(e.target.value)}>
-          <option value="">{budget ? "All committees and sources" : "All agencies"}</option>
+          <option value="">{transcripts ? "Both houses" : budget ? "All committees and sources" : "All agencies"}</option>
           {[...byGroup].map(([g, list]) => g
             ? <optgroup key={g} label={g}>{list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</optgroup>
             : list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>))}
@@ -164,13 +168,14 @@ export default function Inbox({ program, agencyFilter }: { program: Program; age
       {failing.length > 0 && (
         <p className="warning">
           Not updating, so check these by hand: {failing.map((a) => a.short_name).join(", ")}.{" "}
-          <a href={programPath(program, budget ? "health" : "agencies")}>Details</a>
+          <a href={programPath(program, program === "education" ? "agencies" : "health")}>Details</a>
         </p>
       )}
-      {postings.error && <p className="error">{postings.error}</p>}
+      {postings.error && <p className="error">{transcripts ? setupMessage(postings.error) : postings.error}</p>}
       {postings.data && postings.data.length === 0 && (
         <p className="empty">
-          {view === "needs-review" ? "Nothing to review. You're caught up."
+          {view === "needs-review" ? transcripts
+              ? "No new keyword mentions. You're caught up." : "Nothing to review. You're caught up."
             : view === "upcoming" ? "No upcoming hearings posted yet." : "No postings."}
         </p>
       )}

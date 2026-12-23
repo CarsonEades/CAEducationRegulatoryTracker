@@ -85,7 +85,8 @@ def sync_agencies(conn: psycopg.Connection) -> None:
                  short_name = excluded.short_name, url = excluded.url,
                  scraper_ready = excluded.scraper_ready, program = excluded.program,
                  group_name = excluded.group_name, may_be_empty = excluded.may_be_empty""",
-            (a.id, a.name, a.short_name, a.url, a.id in SCRAPERS, a.program, a.group,
+            (a.id, a.name, a.short_name, a.url,
+             a.id in SCRAPERS or a.program == "transcripts", a.program, a.group,
              a.may_be_empty),
         )
 
@@ -110,6 +111,11 @@ def run(conn: psycopg.Connection, fetcher: Fetcher, agency_ids: list[str] | None
         results.extend(paced.run_cde(conn, fetcher, paced_ids, today=today))
     for agency_id in selected:
         if agency_id in paced.CDE_AGENCIES:
+            continue
+        if BY_ID[agency_id].program == "transcripts":
+            from tracker import transcripts
+
+            results.append(transcripts.run_house(conn, fetcher, agency_id, today))
             continue
         scraper = get_scraper(agency_id)
         if scraper is None:

@@ -1,12 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
-import type { Doc, Item, Keyword, Match, Note, PostingRow, Review } from "../types";
+import type { Doc, Item, Keyword, Match, Note, PostingRow, Program, Review } from "../types";
 import {
   Highlight, StatusBadge, dateLabel, fmtDate, fmtDateTime, fmtTime, keywordRegex, must, programPath, useLoad,
 } from "../util";
+import { TranscriptView } from "./Transcripts";
 import { type Changes, type Version, diff, isEmpty, snapshotAtReview } from "../changes";
 
-export default function PostingPage({ id, userId }: { id: number; userId: string }) {
+export default function PostingPage({ id, userId, at, onProgram }: {
+  id: number; userId: string;
+  at?: number;  // for a hearing transcript, the second to show
+  onProgram?: (p: Program) => void;
+}) {
   const [note, setNote] = useState("");
   const [onlyHits, setOnlyHits] = useState(false);
 
@@ -37,6 +42,10 @@ export default function PostingPage({ id, userId }: { id: number; userId: string
       notes: notes.error ? null : (notes.data as Note[]),
     };
   }, [id]);
+
+  // Opened from an email, say: show the section this posting belongs to.
+  const program = data?.posting.program;
+  useEffect(() => { if (program) onProgram?.(program); }, [program, onProgram]);
 
   if (error) return <p className="error">{error}</p>;
   if (!data) return null;
@@ -77,6 +86,8 @@ export default function PostingPage({ id, userId }: { id: number; userId: string
     else reload();
   }
 
+  const isTranscript = p.program === "transcripts";
+
   return (
     <article className="posting">
       <p>
@@ -86,7 +97,7 @@ export default function PostingPage({ id, userId }: { id: number; userId: string
       </p>
       <h1><Highlight text={p.title} patterns={patterns} /></h1>
       <p className="row-meta">
-        <StatusBadge status={p.status} />
+        {!(isTranscript && p.status === "baseline") && <StatusBadge status={p.status} />}
         {p.meeting_date && (
           <span>
             {dateLabel(p.kind, p.program)} {fmtDate(p.meeting_date)}
@@ -96,8 +107,8 @@ export default function PostingPage({ id, userId }: { id: number; userId: string
         )}
         <span className="muted">First seen {fmtDateTime(p.first_seen_at)}</span>
         {p.last_changed_at !== p.first_seen_at && <span className="muted">Changed {fmtDateTime(p.last_changed_at)}</span>}
-        {p.url && <a href={p.url} target="_blank" rel="noreferrer">Open on agency site ↗</a>}
-        {p.kind === "meeting" && p.on_calendar !== undefined && (
+        {p.url && <a href={p.url} target="_blank" rel="noreferrer">{isTranscript ? "Watch the full video ↗" : "Open on agency site ↗"}</a>}
+        {p.kind === "meeting" && !isTranscript && p.on_calendar !== undefined && (
           <button className="small secondary" onClick={toggleCalendar}
                   title="Hearings on the team calendar appear in everyone's subscribed Outlook calendar">
             {p.on_calendar ? "✓ On team calendar (remove)" : "Add to team calendar"}
@@ -129,7 +140,9 @@ export default function PostingPage({ id, userId }: { id: number; userId: string
 
       {notes && <Notes postingId={id} notes={notes} userId={userId} onChange={reload} />}
 
-      {matches.length > 0 && (
+      {isTranscript && <TranscriptView key={id} p={p} keywords={keywords} at={at} />}
+
+      {!isTranscript && matches.length > 0 && (
         <section>
           <h2>Keyword matches</h2>
           <ul className="matches">

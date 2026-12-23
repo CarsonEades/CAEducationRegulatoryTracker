@@ -72,6 +72,8 @@ def pending_events(conn: psycopg.Connection, user_id, lookback: str) -> list[dic
                where m.posting_id = %s order by k.term, m.source limit 6""",
             (pid,),
         ).fetchall()
+        if program == "transcripts":
+            hits = transcript_hits(conn, pid, url)
         events.append(dict(event_id=eid, kind=kind, posting_id=pid, title=title,
                            meeting_date=mdate, url=url, agency=agency_short,
                            agency_name=agency_name, program=program, group=group, hits=hits))
@@ -84,6 +86,17 @@ def pending_events(conn: psycopg.Connection, user_id, lookback: str) -> list[dic
             e["kind"] = "new"
         latest[e["posting_id"]] = e
     return list(latest.values())
+
+
+def transcript_hits(conn: psycopg.Connection, posting_id: int, page_url: str) -> list[tuple]:
+    """(keyword, quote, time, link to that moment in the video): the first few hits."""
+    from tracker.transcripts import watch_url
+
+    return [(term, snippet, f"{s // 3600}:{s // 60 % 60:02}:{s % 60:02}", watch_url(page_url, player, s))
+            for term, snippet, s, player in conn.execute(
+                """select k.term, h.snippet, h.start_s, t.player_id from transcript_hits h
+                   join keywords k on k.id = h.keyword_id join transcripts t on t.posting_id = h.posting_id
+                   where h.posting_id = %s order by h.start_s limit 8""", (posting_id,))]
 
 
 def upcoming_hearings(conn: psycopg.Connection, user_id, days: int = 7) -> list[dict]:
@@ -143,8 +156,9 @@ def render(events: list[dict], heading: str, hearings: list[dict] | None = None,
             )
             if e["hits"]:
                 out.append("<ul>")
-                for term, snippet in e["hits"]:
-                    out.append(f"<li><b>{html.escape(term)}</b>: <i>{html.escape(snippet)}</i></li>")
+                for term, snippet, *moment in e["hits"]:
+                    watch = (f" <a href='{html.escape(moment[1])}'>Watch at {moment[0]}</a>" if moment else "")
+                    out.append(f"<li><b>{html.escape(term)}</b>: <i>{html.escape(snippet)}</i>{watch}</li>")
                 out.append("</ul>")
             out.append("</li>")
         out.append("</ul>")

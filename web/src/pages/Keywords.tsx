@@ -9,11 +9,12 @@ const TYPE_HELP: Record<Keyword["match_type"], string> = {
   regex: "Regular expression (advanced)",
 };
 
-const SCOPE_LABEL = { "": "Education and budget", education: "Education only", budget: "Budget only" } as const;
+const SCOPE_LABEL = { "": "Education and budget", education: "Education only", budget: "Budget only",
+  transcripts: "Hearing transcripts" } as const;
 
 export default function Keywords({ program }: { program: Program }) {
   const [term, setTerm] = useState("");
-  const [scope, setScope] = useState<"" | Program>(program === "budget" ? "budget" : "");
+  const [scope, setScope] = useState<"" | Program>(program === "education" ? "" : program);
   const [matchType, setMatchType] = useState<Keyword["match_type"]>("word");
   const [agencyId, setAgencyId] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -23,13 +24,11 @@ export default function Keywords({ program }: { program: Program }) {
     const [kw, ag, m] = await Promise.all([
       supabase.from("keywords").select("*").order("term"),
       supabase.from("agencies").select("*").order("name"),
-      supabase.from("matches").select("keyword_id, posting_id"),
+      supabase.rpc("keyword_posting_counts"),
     ]);
-    const postings = new Map<number, Set<number>>();
-    for (const r of must(m) as { keyword_id: number; posting_id: number }[]) {
-      if (!postings.has(r.keyword_id)) postings.set(r.keyword_id, new Set());
-      postings.get(r.keyword_id)!.add(r.posting_id);
-    }
+    // Counted in the database; the counts are left out until that function exists.
+    const postings = new Map<number, number>(m.error ? []
+      : (m.data as { keyword_id: number; postings: number }[]).map((r) => [r.keyword_id, r.postings]));
     return { keywords: must(kw) as Keyword[], agencies: must(ag) as Agency[], postings };
   }, []);
 
@@ -59,17 +58,29 @@ export default function Keywords({ program }: { program: Program }) {
   if (!data) return null;
   // The program column arrives with the budget migration.
   const hasProgram = data.agencies.some((a) => a.program !== undefined);
+  // "Education and budget" keywords don't apply to transcripts, which have their own list.
+  const applies = (a: Agency, only: "" | Program | null | undefined) =>
+    only ? (a.program ?? "education") === only : a.program !== "transcripts";
+  const shown = data.keywords.filter((k) => (k.program === "transcripts") === (program === "transcripts"));
   const agencyOptions = (only: "" | Program | null | undefined) => data.agencies
-    .filter((a) => !only || (a.program ?? "education") === only)
+    .filter((a) => applies(a, only))
     .map((a) => <option key={a.id} value={a.id}>{a.name}</option>);
 
   return (
     <>
       <h1>Keywords</h1>
-      <p className="muted">
+      {program !== "transcripts" && <p className="muted">
         Keywords are matched against titles, agenda items and the text of linked documents. A keyword can
         apply to the education agencies, the budget, or both, and optionally to a single source. New keywords
         also search everything already collected.
+      </p>}
+      <p>
+        {program === "transcripts" ? (
+          <>These are the <b>transcript keywords</b>. A new hearing that mentions one is flagged and emailed. Adding a keyword also finds it in
+            every hearing already loaded, without sending email about those.
+            Exact phrases work best: spoken hearings mention “charter” in many other ways. Regular expressions are
+            applied at the next scheduled check rather than right away.</>
+        ) : <>Hearing transcripts have their own list: open <a href="#/transcripts">Transcripts</a>, then Keywords.</>}
       </p>
       <form className="keyword-form" onSubmit={add}>
         <input placeholder="e.g. charter, Prop 39, Acme Academy" value={term}
@@ -97,7 +108,7 @@ export default function Keywords({ program }: { program: Program }) {
       <table>
         <thead><tr><th>Keyword</th><th>Type</th>{hasProgram && <th>Applies to</th>}<th>Source</th><th>Postings matched</th><th>Active</th><th /></tr></thead>
         <tbody>
-          {data.keywords.map((k) => (
+          {shown.map((k) => (
             <tr key={k.id} className={k.active ? "" : "inactive"}>
               <td><code>{k.term}</code></td>
               <td>{k.match_type}</td>
@@ -111,18 +122,18 @@ export default function Keywords({ program }: { program: Program }) {
               <td>
                 <select value={k.agency_id ?? ""} onChange={(e) => update(k, { agency_id: e.target.value || null })}>
                   <option value="">All sources</option>
-                  {data.agencies.filter((a) => !k.program || (a.program ?? "education") === k.program)
+                  {data.agencies.filter((a) => applies(a, k.program))
                     .map((a) => <option key={a.id} value={a.id}>{a.short_name}</option>)}
                 </select>
               </td>
-              <td>{data.postings.get(k.id)?.size ?? 0}</td>
+              <td>{data.postings.get(k.id) ?? 0}</td>
               <td><input type="checkbox" checked={k.active} onChange={(e) => update(k, { active: e.target.checked })} /></td>
               <td><button className="link danger" onClick={() => remove(k)}>Delete</button></td>
             </tr>
           ))}
         </tbody>
       </table>
-      {data.keywords.length === 0 && <p className="empty">No keywords yet.</p>}
+      {shown.length === 0 && <p className="empty">No keywords yet.</p>}
     </>
   );
 }

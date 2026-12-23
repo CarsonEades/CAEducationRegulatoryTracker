@@ -4,7 +4,7 @@ Context for a new working session on this repository (`carsoneades/CAEducationRe
 formerly `Kalkin55/…`). Read this together with `README.md`, which has setup, the per-agency
 status table and the CDE pacing variables.
 
-Last updated: 2026-12-23 (budget dates and agenda layouts; see "Budget tracking" below).
+Last updated: 2026-12-24 (hearing transcripts added; see "Hearing transcripts" below).
 
 ## What this is and why
 
@@ -291,6 +291,34 @@ An audit compared all 147 agendas from the last 400 days with the dates assigned
   full date and stay undated on purpose, rather than guessing.
 - **`AGENDA_VERSION`** (`tracker/agenda.py`): raise it when the agenda rules change. Stored agendas
   are then read again from their stored text, without downloads or "updated" flags.
+
+## Hearing transcripts (added Dec 24, 2026)
+
+A third program (`transcripts`), collected by `tracker/transcripts.py` for two agencies,
+`asm_video` and `sen_video`. Both houses use the same Drupal modules (`was_jwplayer`).
+
+- **Listing:** archive tables, newest first (`?page=N`; 12 rows a page for the Assembly, 100 for the
+  Senate). The Assembly goes back to 2018 and the Senate to 2005, but Senate captions start between
+  2017 and 2019.
+- **Captions:** WebVTT on `vod.assembly.ca.gov` / `vod.senate.ca.gov`, linked from each video's page.
+  Don't confuse them with `thumbnails/.../masterVTT.vtt`. Changed captions are read again for 7 days.
+- **Timestamp links:** `<video page>?time[<player id>]=<seconds>`, where the id is the page's
+  `media-element-NNNN`. It's what the player's own "copy URL at current time" makes; the player
+  seeks on the first play. Checked in a browser for both houses on Dec 23.
+- **Storage:** each hearing is a posting; text is in `transcript_segments` (about 3,000 characters
+  each, with a [offset, second, ...] list and a short overlap so phrases across a boundary match).
+  No tsvector column, only an expression index, to save space.
+- **Search speed:** `search_transcripts` is plpgsql so the query is a variable. As plain SQL the
+  planner ignored the index: 15 s instead of 0.1 s with 850 hearings. The dashboard's queries are cut
+  off after about 8 s, so time changes at full size.
+- **Keywords:** program `transcripts` only; `program is null` still means education and budget.
+  `rematch_transcripts` narrows down with the index first. Regular expressions can't use it, so they
+  wait for the next run (`keywords.needs_transcript_scan`).
+- **Alerts:** a hearing is stored as "already posted" and becomes "new", with an event, only when a
+  keyword is found, it's no older than this tracker's first run, and it's within 45 days.
+- **Joint hearings** in both archives are kept once if the names match.
+- **To load older years,** change `START` and clear `history_done` in `crawl_state`; check space first
+  (all of 2018 on would be about 1.4 GB).
 
 ### External addresses (check all of these after any rename)
 - Dashboard: `https://carsoneades.github.io/CAEducationRegulatoryTracker` (GitHub Pages).

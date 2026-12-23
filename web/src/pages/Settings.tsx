@@ -7,12 +7,13 @@ interface Prefs {
   email_mode: "none" | "daily" | "immediate";
   agency_ids: string[] | null;
   only_keyword_hits: boolean;
-  programs?: Program[] | null;  // null = both; missing before the budget migration
+  programs?: Program[] | null;  // null = all; missing before the budget migration
 }
 
 const PROGRAM_LABEL: Record<Program, string> = {
   education: "Education agencies",
   budget: "Budget (committees, Department of Finance, LAO)",
+  transcripts: "Hearing transcripts (only hearings that mention a transcript keyword)",
 };
 
 export default function Settings({ userId }: { userId: string }) {
@@ -53,10 +54,10 @@ export default function Settings({ userId }: { userId: string }) {
   }
 
   const hasPrograms = prefs.programs !== undefined;
-  const programs: Program[] = prefs.programs ?? ["education", "budget"];
+  const programs: Program[] = prefs.programs ?? ["education", "budget", "transcripts"];
   function toggleProgram(p: Program, on: boolean) {
     const next = on ? [...new Set([...programs, p])] : programs.filter((x) => x !== p);
-    setPrefs({ ...prefs!, programs: next.length === 2 ? null : next });
+    setPrefs({ ...prefs!, programs: next.length === 3 ? null : next });
   }
   const shownAgencies = data.agencies.filter((a) => programs.includes(a.program ?? "education"));
 
@@ -94,7 +95,7 @@ export default function Settings({ userId }: { userId: string }) {
       {hasPrograms && (
         <fieldset>
           <legend>Email me about</legend>
-          {(["education", "budget"] as const).map((p) => (
+          {(["education", "budget", "transcripts"] as const).map((p) => (
             <label key={p} className="inline">
               <input type="checkbox" checked={programs.includes(p)}
                      onChange={(e) => toggleProgram(p, e.target.checked)} /> {PROGRAM_LABEL[p]}

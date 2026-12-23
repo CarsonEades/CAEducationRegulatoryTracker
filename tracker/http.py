@@ -53,7 +53,7 @@ CHALLENGE_HOSTS = ("validate.perfdrive.com",)
 
 
 DOCUMENT_TYPES = ("pdf", "msword", "officedocument", "powerpoint", "excel", "octet-stream")
-DOCUMENT_EXTS = (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx")
+DOCUMENT_EXTS = (".vtt", ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx")
 
 
 def request_type(url: str, content_type: str | None = None) -> str:
