@@ -18,13 +18,13 @@ export function fmtTime(t: string | null | undefined): string {
 /** What a posting's date means, for labels: hearings and meetings vs. publications. */
 export function dateLabel(kind: string, program?: string): string {
   if (kind === "publication") return "Published";
-  if (kind === "meeting") return program === "budget" ? "Hearing" : "Meeting";
+  if (kind === "meeting") return program === "budget" || program === "transcripts" ? "Hearing" : "Meeting";
   return "Dated";
 }
 
-/** Program-specific route prefix: "#/budget/..." for budget, "#/..." for education. */
+/** Program-specific route prefix: "#/budget/...", "#/transcripts/...", or "#/..." for education. */
 export function programPath(program: string | undefined, path: string): string {
-  return program === "budget" ? `#/budget${path ? "/" + path : ""}` : `#/${path}`;
+  return program === "budget" || program === "transcripts" ? `#/${program}${path ? "/" + path : ""}` : `#/${path}`;
 }
 
 export function fmtDateTime(d: string | null): string {
@@ -43,12 +43,15 @@ export function StatusBadge({ status }: { status: Status }) {
 }
 
 // Mirrors keyword_pattern() in the database closely enough for highlighting.
-export function keywordRegex(k: Pick<Keyword, "term" | "match_type">): RegExp | null {
+// In transcripts a space in a keyword also matches a hyphen (transcript_pattern()).
+export function keywordRegex(k: Pick<Keyword, "term" | "match_type">, transcript = false): RegExp | null {
   try {
     if (k.match_type === "regex") {
       return new RegExp(k.term.replace(/\\y/g, "\\b").replace(/\\m|\\M/g, "\\b"), "gi");
     }
-    const body = k.term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    const term = transcript ? k.term.replace(/-/g, " ") : k.term;
+    const body = term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/\s+/g, transcript ? "[-\\s]+" : "\\s+");
     return new RegExp(`\\b${body}${k.match_type === "word" ? "(s|es|'s)?" : ""}\\b`, "gi");
   } catch {
     return null;

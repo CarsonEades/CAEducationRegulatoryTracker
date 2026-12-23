@@ -1,5 +1,5 @@
 export type Status = "new" | "updated" | "reviewed" | "baseline";
-export type Program = "education" | "budget";
+export type Program = "education" | "budget" | "transcripts";
 
 export interface Agency {
   id: string;
@@ -78,7 +78,7 @@ export interface Match {
   keyword_id: number;
   item_id: number | null;
   document_id: number | null;
-  source: "title" | "item" | "document";
+  source: "title" | "item" | "document" | "transcript";
   hit_count: number;
   snippet: string;
 }

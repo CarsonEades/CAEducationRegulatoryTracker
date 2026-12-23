@@ -9,7 +9,7 @@ import sys
 
 import psycopg
 
-from tracker import notify, pipeline
+from tracker import notify, pipeline, transcripts
 from tracker.agencies import AGENCIES, PROGRAMS
 from tracker.http import Fetcher
 from tracker.scrapers import get_scraper
@@ -131,6 +131,12 @@ def preview(fetcher: Fetcher, agency_ids: list[str]) -> int:
         if agency_id in CDE_AGENCIES:
             print(f"== {agency_id}: skipped in preview (cde.ca.gov is read one page per run; "
                   "use 'run --dry-run' to try one request)")
+            continue
+        if agency_id in transcripts.HOUSES:
+            rows = transcripts.read_listing(fetcher, agency_id, 0)
+            print(f"== {agency_id}: {len(rows)} videos on the first page")
+            for v in rows:
+                print(f"  {v.date} {v.title}  <{v.url}>")
             continue
         scraper = get_scraper(agency_id)
         if not scraper:

@@ -10,7 +10,7 @@ class Agency:
     name: str
     short_name: str
     url: str
-    program: str = "education"  # education | budget
+    program: str = "education"  # education | budget | transcripts
     group: str | None = None    # dashboard heading, e.g. "Assembly Budget"
     # The listing can legitimately be empty (e.g. a committee page between sessions), so
     # finding nothing is a warning rather than a failure.
@@ -103,5 +103,13 @@ BUDGET_AGENCIES: list[Agency] = [
 ]
 AGENCIES += BUDGET_AGENCIES
 
-PROGRAMS = ("education", "budget")
+# Hearing videos and their captions; read by tracker/transcripts.py, not a scraper.
+AGENCIES += [
+    Agency("asm_video", "Assembly hearing videos", "Assembly",
+           "https://www.assembly.ca.gov/events/past", "transcripts"),
+    Agency("sen_video", "Senate hearing videos", "Senate",
+           "https://www.senate.ca.gov/media-archive", "transcripts"),
+]
+
+PROGRAMS = ("education", "budget", "transcripts")
 BY_ID = {a.id: a for a in AGENCIES}

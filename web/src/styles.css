@@ -140,6 +140,23 @@ table.compact { font-size: 0.85em; width: 100%; }
 table.compact td.url { word-break: break-all; }
 tr.bad-row td { color: var(--new); }
 
+/* Hearing transcripts */
+.search-form select.committee { flex: 1 1 260px; min-width: 0; max-width: 100%; }
+.transcript-text { line-height: 1.5; }
+.moment { margin-top: 4px; }
+a.watch { font-weight: 600; text-decoration: none; margin-right: 8px; white-space: nowrap; }
+a.watch:hover { text-decoration: underline; }
+.posting h2 .count { color: var(--muted); font-weight: normal; font-size: 0.85em; }
+input.find { width: min(100%, 320px); }
+ol.transcript { list-style: none; padding: 0; margin: 12px 0 0; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; }
+ol.transcript li { display: grid; grid-template-columns: 4.5em 1fr; gap: 12px; padding: 6px 14px; line-height: 1.5; }
+ol.transcript li a { font-variant-numeric: tabular-nums; font-size: 0.9em; padding-top: 1px; }
+ol.transcript li.target { background: var(--upd-bg); }
+.review-box + table.agencies { margin-top: 16px; }
+.review-box > p { margin: 2px 0; }
+progress { width: 100%; accent-color: var(--accent); }
+
 @media (max-width: 640px) {
   .topbar { gap: 8px 12px; }
   .topbar nav { flex: 1 1 100%; order: 3; }

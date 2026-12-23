@@ -267,6 +267,13 @@ def test_migrations_apply_on_top_of_hand_applied_schema(conn):
     # Undo the budget migration too (its enum value can't be removed; it's added with
     # "if not exists").
     conn.execute("drop view posting_status")
+    conn.execute("drop table transcripts, transcript_segments, transcript_hits")
+    conn.execute("drop function transcript_second, transcript_pattern, rematch_transcripts, "
+                 "search_transcripts, transcript_committees, transcript_stats, keyword_posting_counts")
+    conn.execute("delete from agencies where program = 'transcripts'")
+    conn.execute("alter table keywords drop column needs_transcript_scan")
+    conn.execute("alter table matches drop constraint matches_source_check, "
+                 "add constraint matches_source_check check (source in ('title', 'item', 'document'))")
     conn.execute("drop table posting_notes, calendar_hearings, calendar_feeds")
     conn.execute("drop function calendar_ics, ics_fold, ics_escape, search_all")
     conn.execute("alter table agencies drop column program, drop column group_name, "
@@ -281,7 +288,8 @@ def test_migrations_apply_on_top_of_hand_applied_schema(conn):
     conn.commit()
     later = ["20261031000001_paced_crawling.sql", "20261102000001_crawl_log_origin.sql",
              "20261105000001_posting_versions.sql", "20261113000001_publication_kind.sql",
-             "20261113000002_budget.sql", "20261223000001_agenda_items_and_dates.sql"]
+             "20261113000002_budget.sql", "20261223000001_agenda_items_and_dates.sql",
+             "20261224000001_transcripts.sql"]
     assert migrate(conn) == later
     names = {r[0] for r in conn.execute("select name from schema_migrations")}
     assert names == {"20261030000001_init.sql", *later}

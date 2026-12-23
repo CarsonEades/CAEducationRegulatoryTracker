@@ -1,12 +1,14 @@
-# CA Education Agency Tracker and CA Budget Tracker
+# CA Education Agency, Budget and Hearing Transcript Trackers
 
-Two trackers in one dashboard, with the same login:
+Three trackers in one dashboard, with the same login:
 
 - **Education agencies:** watches California education-related agencies' meeting pages, plus AG
   opinions and ballot initiatives.
 - **Budget:** watches the Assembly and Senate budget committees and their subcommittees, the
   Department of Finance (trailer bill language, the Governor's Budget, May Revision and Enacted
   Budget, Finance Letters) and the Legislative Analyst's Office.
+- **Transcripts:** the captions of every Assembly and Senate hearing and floor session since
+  January 2026, searchable, with links to the moment in the video.
 
 Both flag new or changed agendas and publications, search agenda items and linked documents for
 the team's keywords, track which postings someone has reviewed, and keep shared notes. Budget
@@ -166,6 +168,24 @@ runner is no longer used.
 - **Health page** (Budget → Health; Agencies for the education side): each source's last check,
   how many postings it found, warnings and errors. Click a source to see its recent requests and
   how many were accepted, by type (web pages, documents, data feeds).
+
+### Hearing transcripts
+
+- **Source:** both houses' video archives (`assembly.ca.gov/events/past`,
+  `senate.ca.gov/media-archive`) and the caption file each video links. Captions usually appear by
+  the next day; a hearing waits as "pending" until then, for up to 21 days.
+- **Search** finds hearings where all the words are said within about three minutes; quotes make an
+  exact phrase. Results link to the video ("Watch at 1:47:08") and to that place in the transcript.
+  The video starts there once you press play.
+- **Keywords** are separate from the other trackers'. A hearing that mentions one is flagged and
+  emailed with the quote and a link; other hearings are only searchable. Mentions within 30 seconds
+  count as one.
+- **The first load** of 2026 takes a day or two of scheduled runs (50 transcripts per house per run)
+  and sends no email.
+- **Space:** about 200 MB for a year of hearings, of the free plan's 500 MB. The health page shows
+  how full the database is. There's a warning at 400 MB, and new transcripts stop at 460 MB so the
+  other trackers keep working.
+- **Accuracy:** captions contain mistakes and don't identify speakers. Check the video before quoting.
 
 ## Setup
 
