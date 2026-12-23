@@ -1,0 +1,25 @@
+name: Database size check (temporary)
+# One-off, read-only: how much of the free 500 MB is in use before adding transcripts.
+on:
+  push:
+    branches: [transcripts]
+    paths: [".github/workflows/db-size-check.yml"]
+permissions:
+  contents: read
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          pip install -q "psycopg[binary]"
+          python - <<'PY'
+          import os, psycopg
+          with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+              c.read_only = True
+              total = c.execute("select pg_database_size(current_database())").fetchone()[0]
+              rows = c.execute("""select relname, pg_total_relation_size(relid) from pg_stat_user_tables
+                                  where schemaname='public' order by 2 desc limit 6""").fetchall()
+          print(f"::notice title=Database size::{total/1e6:.0f} MB total; " + ", ".join(f"{n} {s/1e6:.0f} MB" for n, s in rows))
+          PY
