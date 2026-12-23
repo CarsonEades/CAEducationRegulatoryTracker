@@ -9,8 +9,11 @@ downloaded text (DocLink.agenda).
 Quirks handled here:
 - Assembly pages group hearings under "2026 Agendas" headings and drop the year from
   older entries; older sections name the hearing in the link itself ("May 20 Agenda: ...").
-- Senate pages often leave out the year ("Wednesday, May 20"); it's inferred as the date
-  closest to today.
+- Senate pages often leave out the year ("Wednesday, May 20"). The weekday settles it (May 20
+  was a Wednesday in 2026, not 2027), and nothing under "Past Agendas" is in the future.
+  Going by the closest date alone moved last May's hearings to next May every November.
+- A date can follow other words ("Informational Hearing - Wednesday, October 21, 2026 at ...").
+- Links that can't be tied to any date are reported as a warning rather than dropped silently.
 - The Senate full committee page puts the "Next Hearing" agenda link *before* the date
   line, so links that come before any date in a section go with the next date that isn't
   cancelled.
@@ -37,11 +40,18 @@ from tracker.scrapers.common import MONTHS, clean, is_document, long_date, needs
 # each old hearing would cost document downloads on a source's first run.
 HISTORY_DAYS = 400
 
-WEEKDAY = r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?"
-DATE_LINE = re.compile(
-    rf"^{WEEKDAY}({MONTHS})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:\s*,\s*|\s+)?(\d{{4}})?", re.I)
+WEEKDAY = r"(?:(?P<weekday>(?:mon|tues|wednes|thurs|fri|satur|sun)day),?\s+)"
+MONTH_DAY = (rf"(?P<month>{MONTHS})\.?\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\b(?:\s*,\s*|\s+)?"
+             r"(?P<year>\d{4})?")
+DATE_LINE = re.compile(rf"^{WEEKDAY}?{MONTH_DAY}", re.I)
+# "Informational Hearing - Wednesday, October 21, 2026 at 1:00 p.m. - ...". The weekday and
+# the word "hearing" before it keep this from matching dates in ordinary text.
+DATE_INSIDE = re.compile(rf"^(?P<before>.*\bhearing\b.*?)\b{WEEKDAY}{MONTH_DAY}", re.I)
+MAX_DATE_LINE = 250
 # "September 2025 Hearing": a month without a day. Its links can't be placed on a date.
-MONTH_ONLY = re.compile(rf"^{WEEKDAY}({MONTHS})\.?\s+(\d{{4}})\b", re.I)
+MONTH_ONLY = re.compile(rf"^({MONTHS})\.?\s+(\d{{4}})\b", re.I)
+# Sections of a committee page that aren't hearings: their links aren't expected to have a date.
+NOT_HEARINGS = re.compile(r"\breports?\b|\bprocess\b|\bemail\b|\bletters?\b", re.I)
 YEAR_HEADING = re.compile(r"^(\d{4})\s+Agendas?\b", re.I)
 # Older Assembly entries name the hearing in the link: "May 20 Agenda: May Revision".
 LINK_DATE = re.compile(rf"^({MONTHS})\.?\s+(\d{{1,2}})\b.*\bagenda\b", re.I)
@@ -63,9 +73,24 @@ class Hearing:
     links: list[tuple[str, str]] = field(default_factory=list)  # (label, url)
 
 
-def _year_for(month: str, day: int, year: int | None, today: dt.date) -> dt.date | None:
-    s = f"{month} {day}" + (f", {year}" if year else "")
-    return parse_long_date(s, today)
+def resolve_date(month: str, day: int, year: int | None, today: dt.date,
+                 weekday: str | None = None, past: bool = False) -> dt.date | None:
+    """The date meant by a line that may not give a year: the one that falls on the weekday
+    given, isn't in the future if it's listed as past, and is otherwise closest to today."""
+    if year:
+        return parse_long_date(f"{month} {day}, {year}", today)
+    options = [d for y in (today.year - 1, today.year, today.year + 1)
+               if (d := parse_long_date(f"{month} {day}, {y}", today))]
+    if weekday:
+        options = [d for d in options if f"{d:%A}".lower() == weekday.lower()] or options
+    if past:
+        options = [d for d in options if d <= today] or options
+    return min(options, key=lambda d: abs((d - today).days), default=None)
+
+
+def is_agenda(label: str) -> bool:
+    """'Hearing Agenda - Part A' but not 'LAO Report on ... (Agenda Item One)'."""
+    return bool(re.search(r"\bagenda\b(?!\s+items?\b)", label, re.I))
 
 
 def parse_time(s: str) -> dt.time | None:
@@ -88,12 +113,38 @@ def parse_location(s: str) -> str | None:
     return None
 
 
-def _date_from_line(line: str, section_year: int | None, today: dt.date) -> dt.date | None:
+def _date_from_line(line: str, section_year: int | None, today: dt.date,
+                    past: bool = False) -> tuple[dt.date | None, str | None]:
+    """The hearing date a line gives, and what kind of hearing if it says so first."""
     m = DATE_LINE.match(line)
+    before = None
+    if not m and len(line) <= MAX_DATE_LINE:
+        m = DATE_INSIDE.match(line)
+        before = clean(m["before"]).strip(" -–—:,") if m else None
     if not m:
-        return None
-    year = int(m[3]) if m[3] else section_year
-    return _year_for(m[1], int(m[2]), year, today)
+        return None, None
+    year = int(m["year"]) if m["year"] else section_year
+    return resolve_date(m["month"], int(m["day"]), year, today, m["weekday"], past), before
+
+
+def _links(block: Tag, base_url: str) -> list[tuple[str, str]]:
+    """The block's file links. An editing slip on the Assembly site splits some labels over two
+    links ("A" + "pril 15 - Sub 2 Agenda"); those are joined, keeping the main link."""
+    out: list[tuple[str, str]] = []
+    stray = ""
+    for a in block.find_all("a", href=True):
+        if "/media/" not in a["href"] and not is_document(a["href"]):
+            continue
+        label = text(a)
+        if not label:
+            continue
+        if len(label) == 1 and label.isalpha():
+            stray = label
+            continue
+        out.append((stray + label if label[0].islower() else label,
+                    Scraper.absolute(base_url, a["href"])))
+        stray = ""
+    return out
 
 
 def _blocks(root: Tag) -> list[Tag]:
@@ -107,13 +158,25 @@ def content_root(soup: BeautifulSoup) -> Tag:
             or soup.find("main") or soup)
 
 
-def parse_hearings(html: bytes, base_url: str, today: dt.date) -> list[Hearing]:
+def parse_hearings(html: bytes, base_url: str, today: dt.date,
+                   unplaced: list[str] | None = None) -> list[Hearing]:
+    """The page's hearings in order. Labels of links that couldn't be tied to a hearing date
+    are added to `unplaced`."""
+    unplaced = unplaced if unplaced is not None else []
     soup = BeautifulSoup(html, "html.parser")
     root = content_root(soup)
     hearings: list[Hearing] = []
     current: Hearing | None = None
     pending: list[tuple[str, str]] = []  # links seen before this section's first date
     section_year: int | None = None
+    section = ""         # the current heading
+    undated: str | None = None  # a heading like "September 2025 Hearing", if we're under one
+
+    def drop_pending() -> None:
+        nonlocal pending
+        if not NOT_HEARINGS.search(section):
+            unplaced.extend(label for label, _ in pending)
+        pending = []
 
     def start(h: Hearing) -> Hearing:
         nonlocal pending
@@ -127,38 +190,55 @@ def parse_hearings(html: bytes, base_url: str, today: dt.date) -> list[Hearing]:
         line = text(block)
         if not line:
             continue
-        links = [(text(a), Scraper.absolute(base_url, a["href"])) for a in block.find_all("a", href=True)
-                 if "/media/" in a["href"] or is_document(a["href"])]
+        links = _links(block, base_url)
         if block.name.startswith("h"):
+            drop_pending()
             m = YEAR_HEADING.match(line)
             if m:
                 section_year = int(m[1])
-            current, pending = None, []
+            current, undated, section = None, None, line
             if not links:
                 continue
         if not links:
-            date = _date_from_line(line, section_year, today)
+            date, kind = _date_from_line(line, section_year, today, "past" in section.lower())
             if date:
+                undated = None
                 rest = re.sub(r"\s+hearing$", "", line, flags=re.I)
                 current = start(Hearing(date=date, heading=rest, start_time=parse_time(line),
-                                        location=parse_location(line),
+                                        location=parse_location(line), subject=kind,
                                         cancelled="cancel" in line.lower()))
-            elif MONTH_ONLY.match(line):
+            elif m := MONTH_ONLY.match(line):
+                drop_pending()
                 current = None  # no day given; its links can't be dated
-                pending = []
+                month = parse_long_date(f"{m[1]} 28, {m[2]}", today)
+                recent = month and month >= today - dt.timedelta(days=HISTORY_DAYS)
+                undated = line if recent else ""
+            elif (current and not current.links and not current.start_time
+                  and "hearing" in line.lower() and len(line) <= MAX_DATE_LINE and parse_time(line)):
+                # A second line about the same hearing: "Joint Hearing - <committees> - 2:30
+                # p.m. or Upon Adjournment - State Capitol, room 127".
+                current.start_time = parse_time(line)
+                current.location = current.location or parse_location(line)
+                parts = [p for p in re.split(r"\s+[-–—]\s+", line)
+                         if not TIME.search(p) and not PLACE_WORDS.search(p)]
+                current.subject = current.subject or clean(" - ".join(parts)) or None
             elif current and line.lower().startswith("subject:"):
                 current.subject = clean(line.split(":", 1)[1])
             continue
         for label, url in links:
             m = LINK_DATE.match(label)
             if m:
-                date = _year_for(m[1], int(m[2]), section_year, today)
+                date = resolve_date(m[1], int(m[2]), section_year, today)
                 if date and (current is None or current.date != date):
                     current = start(Hearing(date=date, heading=label))
             if current is not None:
                 current.links.append((label, url))
+            elif undated is not None:
+                if undated:
+                    unplaced.append(f"{undated}: {label}")
             else:
                 pending.append((label, url))
+    drop_pending()
     return hearings
 
 
@@ -176,7 +256,7 @@ def to_postings(hearings: list[Hearing], listing_url: str, today: dt.date) -> li
     for h in hearings:
         if h.date is None or h.date < today - dt.timedelta(days=HISTORY_DAYS):
             continue
-        agenda_links = [(label, url) for label, url in h.links if "agenda" in label.lower()]
+        agenda_links = [(label, url) for label, url in h.links if is_agenda(label)]
         subjects = list(dict.fromkeys(s for s in (subject_from(lbl) for lbl, _ in agenda_links) if s))
         subject = h.subject or " / ".join(subjects) or None
         title = f"{long_date(h.date)} hearing" + (f": {subject}" if subject else "")
@@ -191,7 +271,7 @@ def to_postings(hearings: list[Hearing], listing_url: str, today: dt.date) -> li
         for label, url in h.links:
             if url not in seen:
                 seen.add(url)
-                docs.append(DocLink(url, label or None, agenda="agenda" in label.lower()))
+                docs.append(DocLink(url, label or None, agenda=is_agenda(label)))
         postings.append(Posting(
             external_key=key,
             title=title,
@@ -215,7 +295,11 @@ class CommitteeHearings(Scraper):
         return self.parse(fetcher.get(url).content, url, today)
 
     def parse(self, html: bytes, url: str, today: dt.date) -> list[Posting]:
-        hearings = parse_hearings(html, url, today)
+        unplaced: list[str] = []
+        hearings = parse_hearings(html, url, today, unplaced)
+        if unplaced:
+            self.warnings.append(f"{len(unplaced)} link(s) with no hearing date, so not listed: "
+                                 + "; ".join(unplaced)[:300])
         undated = [h for h in hearings if not h.links and not h.cancelled and h.date
                    and h.date >= today]
         if undated:
@@ -274,6 +358,8 @@ class LegislatureReports(Scraper):
                 meeting_date=date,
                 url=href,
                 documents=[DocLink(href, label)],
+                # Most of these print their date under the title.
+                date_from_text=0 if date else 400,
             )
         return list(postings.values())
 

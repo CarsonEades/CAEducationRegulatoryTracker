@@ -42,3 +42,6 @@ class Posting:
     # Hearing time (Pacific) and place, when the listing gives them; used by the calendar.
     start_time: dt.time | None = None
     location: str | None = None
+    # When the listing gives no date: how many characters at the start of the first document
+    # to look in for a printed one ("January 9, 2026" under a report's title). 0 = don't.
+    date_from_text: int = 0

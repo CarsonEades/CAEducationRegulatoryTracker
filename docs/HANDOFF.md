@@ -4,7 +4,7 @@ Context for a new working session on this repository (`carsoneades/CAEducationRe
 formerly `Kalkin55/…`). Read this together with `README.md`, which has setup, the per-agency
 status table and the CDE pacing variables.
 
-Last updated: 2026-11-13 (budget tracking added; see "Budget tracking" below).
+Last updated: 2026-12-23 (budget dates and agenda layouts; see "Budget tracking" below).
 
 ## What this is and why
 
@@ -272,6 +272,22 @@ GitHub's runners reach them without setup.
   postings stored before they existed keep their hash.
 - **Not done:** cross-checking the shared hearing pages against the committee pages (the Assembly
   page only lists hearings in session, and the Senate one only links to subcommittees).
+
+### Dates and agenda layouts (Dec 23, 2026)
+An audit compared all 147 agendas from the last 400 days with the dates assigned to them.
+- **Dates without a year:** Senate Subs 1 and 2 list hearings as "Thursday, May 28th". Taking the
+  closest date worked until mid-November, when May 2027 became closer than May 2026 and five old
+  hearings came back as new, upcoming ones. `resolve_date` now uses the weekday, and nothing
+  under a "Past" heading can be in the future. Migration `20261223000001` removed the copies.
+- **Dates later in the line:** "Informational Hearing - Wednesday, October 21, 2026 ..." (Senate
+  Sub 5) was missed altogether. Links that can't be dated now produce a warning.
+- **LAO:** groups on the budget page marked "(Series)" or "(Various)" have their own pages,
+  which are now read, and handouts linked straight to a PDF are included.
+- **Undated publications** take the date printed at the top of the document
+  (`Posting.date_from_text`). It isn't part of the content hash. Eight Assembly reports print no
+  full date and stay undated on purpose, rather than guessing.
+- **`AGENDA_VERSION`** (`tracker/agenda.py`): raise it when the agenda rules change. Stored agendas
+  are then read again from their stored text, without downloads or "updated" flags.
 
 ### External addresses (check all of these after any rename)
 - Dashboard: `https://carsoneades.github.io/CAEducationRegulatoryTracker` (GitHub Pages).

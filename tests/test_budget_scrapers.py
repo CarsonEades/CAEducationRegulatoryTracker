@@ -234,7 +234,12 @@ def test_lao():
     assert budget["5101"].meeting_date == dt.date(2026, 1, 12)
     assert budget["5101"].items[0].title == "The Overall Budget"
     edu = {p.external_key: p for p in LAOEducation().parse((FIX / "lao/education.html").read_bytes(), TODAY)}
-    assert len(edu) == 14
+    assert len(edu) == 15
+    # Entries that also link a PDF keep their publication number.
+    assert sum(k.isdigit() for k in edu) == 14
+    # A handout linked straight to its PDF rather than to a /Publications/ page.
+    prop98 = edu["MR-Prop98-Estimates-and-K14-Spending-Plan-051926"]
+    assert prop98.meeting_date == dt.date(2026, 5, 19) and prop98.items[0].number == "Handout"
     k12 = edu["5209"]
     assert k12.title == "The 2026-27 California Spending Plan: Proposition 98 and K-12 Education"
     assert k12.meeting_date == dt.date(2026, 10, 9)

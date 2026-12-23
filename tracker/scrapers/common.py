@@ -48,6 +48,17 @@ def parse_long_date(s: str, today: dt.date | None = None) -> dt.date | None:
     return min(candidates, key=lambda d: abs((d - today).days))
 
 
+def printed_date(body: str | None, within: int, today: dt.date | None = None) -> dt.date | None:
+    """The first full date printed in the first `within` characters of a document, e.g. under a
+    report's title. Future dates and ones over two years old are something else."""
+    today = today or dt.date.today()
+    for m in LONG_DATE.finditer((body or "")[:within]):
+        date = parse_long_date(m[0], today) if m[3] else None
+        if date and today - dt.timedelta(days=730) <= date <= today:
+            return date
+    return None
+
+
 # Detail pages (meeting agendas, staff reports) are re-read only for meetings
 # that are upcoming or happened within this many days. Listing pages are read
 # every run, so new meetings are still caught right away.

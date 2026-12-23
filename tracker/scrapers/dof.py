@@ -161,7 +161,8 @@ class FinanceLetters(Scraper):
             external_key=url.rstrip("/").rsplit("/", 1)[-1],
             title=title,
             kind="publication",
-            meeting_date=None,  # the page gives no date; listed by when the tracker found it
+            meeting_date=None,  # the page gives no date, but each letter is dated at the top
+            date_from_text=400,
             url=url,
             items=items,
             documents=docs,

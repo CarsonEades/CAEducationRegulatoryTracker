@@ -54,7 +54,7 @@ Agencies that aren't automated show in the dashboard as "Not automated yet: chec
 | DOF trailer bill language | The trailer bill app's data feed (`trailerbill.dof.ca.gov/public/...`) | One item per proposal; a newer "last updated" date shows as an update and its PDF is read again |
 | Governor's Budget, May Revision, Enacted Budget | ebudget.ca.gov's data feed (`/api/home/getLink`, `/appInfo`) | The latest budget year; each with its full Budget Summary PDF |
 | DOF Finance Letters | Budget Details page, then each set's page | April 1 and May adjustments, one PDF per subject area |
-| LAO budget publications | lao.ca.gov/Budget | Publications from the last year |
+| LAO budget publications | lao.ca.gov/Budget, and the pages of its undated groups (Fiscal Outlook, May Revision analyses, Spending Plan) | Publications from the last year |
 | LAO education publications | lao.ca.gov/Policy-Areas?areaId=4 | Publications from the last year; the HTML version is searched |
 
 The shared hearing pages (`abgt.assembly.ca.gov/hearings`, `sbud.senate.ca.gov/hearingagendas`)
@@ -145,12 +145,14 @@ runner is no longer used.
 
 - **Agenda items come from the agenda PDF.** Budget committees post agendas only as PDFs, so the
   tracker reads each agenda's text and splits it into items: "Issue N" headings with their
-  department ("6100 · Issue 3"), a contents list of departments (vote-only agendas), a bill list
-  (bill hearings), or a numbered order of business. If none of these fit, the health page shows a
+  department ("6100 · Issue 3"), a list of departments (vote-only agendas), a bill list
+  (bill hearings), a numbered order of business, or panels. If none of these fit, the health page shows a
   warning; the agenda's full text is still searched. A revised agenda (same link, new file) is
   flagged as updated, with the changed items highlighted.
 - **Dates:** hearings are listed by hearing date; reports, bills and letters by their publication
-  or "last updated" date; anything without a date by when the tracker found it.
+  or "last updated" date. If a listing gives no date, the one printed at the top of the document is
+  used; if there's none there either, the item is listed by when the tracker found it. Links on a
+  committee page that can't be tied to a hearing date show as a warning on the health page.
 - **First run:** past hearings and publications load as "Already posted". Committee pages list
   hearings from about the last 13 months; LAO pages, publications from the last year.
 - **Document limits:** each run downloads at most 40 documents from each legislative site (and

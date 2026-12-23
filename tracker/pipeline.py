@@ -7,16 +7,17 @@ import hashlib
 import json
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import psycopg
 
-from tracker.agenda import split_agenda
+from tracker.agenda import AGENDA_VERSION, split_agenda
 from tracker.agencies import AGENCIES, BY_ID
 from tracker.documents import FetchedDocument, fetch_document
 from tracker.http import Fetcher
-from tracker.models import Posting
+from tracker.models import Item, Posting
 from tracker.scrapers import get_scraper
+from tracker.scrapers.common import printed_date
 
 log = logging.getLogger(__name__)
 
@@ -259,17 +260,20 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
     _strip_nul_posting(p)
     row = conn.execute(
         """select id, content_hash, is_baseline,
-                  exists (select 1 from items i where i.posting_id = postings.id),
+                  items_version, meeting_date,
                   exists (select 1 from documents d where d.posting_id = postings.id
                           and d.sha256 is null and d.fetch_error like '%%limit for%%')
            from postings where agency_id = %s and external_key = %s""",
         (agency_id, p.external_key),
     ).fetchone()
-    posting_id, old_hash, was_baseline, had_items, deferred_docs = \
-        row if row else (None, None, False, False, False)
+    posting_id, old_hash, was_baseline, items_version, stored_date, deferred_docs = \
+        row if row else (None, None, False, AGENDA_VERSION, None, False)
+    # The rules for reading agenda items have improved since this one was stored.
+    resplit = items_version < AGENDA_VERSION and any(d.agenda for d in p.documents)
     # A listed posting whose details weren't re-read is left as stored, unless some of its
-    # documents are still waiting for a download that a per-site limit deferred.
-    if p.partial and posting_id is not None and not deferred_docs:
+    # documents are still waiting for a download that a per-site limit deferred, or its items
+    # need reading again.
+    if p.partial and posting_id is not None and not deferred_docs and not resplit:
         conn.execute("update postings set last_seen_at = now() where id = %s", (posting_id,))
         return "unchanged", posting_id
 
@@ -345,13 +349,33 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
     # not document contents, so a document that downloads in a later run (or is
     # deferred by a per-site request limit) isn't mistaken for a change.
     new_hash = content_hash(p)
-    # Items that only appear because an agenda finally downloaded (e.g. it was deferred by a
-    # per-site document limit) aren't a change to the agenda; store them quietly.
-    quiet_items = (posting_id is not None and late_items and not had_items
-                   and listing_hash == old_hash and not revised)
+    # Items that only differ because an agenda finally downloaded (e.g. it was deferred by a
+    # per-site document limit), or because the tracker now reads that agenda better, aren't a
+    # change to the agenda; store them quietly.
+    quiet_items = False
+    if posting_id is not None and (late_items or resplit) and new_hash != old_hash and not revised:
+        same_listing = old_hash == listing_hash or old_hash == content_hash(
+            replace(p, items=_stored_items(conn, posting_id)))
+        # An older hearing's listing isn't watched for changes, so there any difference comes
+        # from how the tracker reads the page.
+        quiet_items = same_listing or (resplit and p.partial)
     changed = posting_id is None or (new_hash != old_hash and not quiet_items) or revised
+    if resplit:
+        conn.execute("update postings set items_version = %s where id = %s",
+                     (AGENDA_VERSION, posting_id))
 
-    if not changed and not first_text:
+    # A publication whose listing gives no date: use the one printed at the top of it. It isn't
+    # part of the hash, so finding it later isn't a change.
+    if p.meeting_date is None and p.date_from_text and p.documents:
+        p.meeting_date = (printed_date(docs[p.documents[0].url].text, p.date_from_text, today)
+                          or stored_date)
+        if posting_id is not None and p.meeting_date != stored_date:
+            conn.execute("update postings set meeting_date = %s where id = %s",
+                         (p.meeting_date, posting_id))
+            if not changed:
+                _refresh_snapshot(conn, posting_id)
+
+    if not changed and not first_text and not quiet_items:
         conn.execute(
             "update postings set last_seen_at = now(), url = %s where id = %s",
             (p.url, posting_id),
@@ -369,10 +393,10 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
     if posting_id is None:
         (posting_id,) = conn.execute(
             """insert into postings (agency_id, kind, external_key, title, meeting_date, url,
-                 content_hash, is_baseline, start_time, location)
-               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+                 content_hash, is_baseline, start_time, location, items_version)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
             (agency_id, p.kind, p.external_key, p.title, p.meeting_date, p.url,
-             new_hash, baseline, p.start_time, p.location),
+             new_hash, baseline, p.start_time, p.location, AGENDA_VERSION),
         ).fetchone()
         outcome = "new"
     elif changed:
@@ -389,8 +413,10 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
         outcome = "unchanged"  # only newly downloaded text; decided after matching below
 
     if quiet_items:
-        conn.execute("update postings set content_hash = %s, last_seen_at = now() where id = %s",
-                      (new_hash, posting_id))
+        conn.execute(
+            """update postings set content_hash = %s, last_seen_at = now(), title = %s, url = %s,
+                 start_time = %s, location = %s where id = %s""",
+            (new_hash, p.title, p.url, p.start_time, p.location, posting_id))
     if changed or quiet_items:
         conn.execute("delete from items where posting_id = %s", (posting_id,))
         for pos, item in enumerate(p.items):
@@ -406,7 +432,7 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
 
     labels = {d.url: d for d in reversed(p.documents)}  # first occurrence wins
     for url, got in docs.items():
-        if not changed and url not in fetched:
+        if not changed and not quiet_items and url not in fetched:
             continue
         link = labels[url]
         conn.execute(
@@ -424,7 +450,7 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
     before = _match_keys(conn, posting_id)
     conn.execute("select rematch(%s, null)", ([posting_id],))
     new_hit = outcome == "unchanged" and bool(_match_keys(conn, posting_id) - before)
-    if new_hit and (not was_baseline or is_active(p, today)):
+    if new_hit and first_text and (not was_baseline or is_active(p, today)):
         # A late-arriving document produced a new keyword hit: worth flagging. (Not for
         # older postings loaded quietly on a source's first run, whose documents can arrive
         # over several runs.)
@@ -436,12 +462,7 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
     elif quiet_items or new_hit:
         # Not a change, but keep the latest history snapshot complete (items and matches), so
         # a later revision is compared with what the agenda really said.
-        conn.execute(
-            """insert into posting_versions (posting_id, changed_at, snapshot)
-               select id, last_changed_at, posting_snapshot(id) from postings where id = %s
-               on conflict (posting_id, changed_at) do update set snapshot = excluded.snapshot""",
-            (posting_id,),
-        )
+        _refresh_snapshot(conn, posting_id)
 
     if outcome != "unchanged" and not baseline:
         conn.execute(
@@ -449,6 +470,22 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
             (posting_id, outcome, new_hash),
         )
     return outcome, posting_id
+
+
+def _stored_items(conn: psycopg.Connection, posting_id: int) -> list[Item]:
+    return [Item(title=t, number=n, description=d) for n, t, d in conn.execute(
+        "select number, title, description from items where posting_id = %s order by position",
+        (posting_id,))]
+
+
+def _refresh_snapshot(conn: psycopg.Connection, posting_id: int) -> None:
+    """Bring the latest history entry up to date without adding a new one."""
+    conn.execute(
+        """insert into posting_versions (posting_id, changed_at, snapshot)
+           select id, last_changed_at, posting_snapshot(id) from postings where id = %s
+           on conflict (posting_id, changed_at) do update set snapshot = excluded.snapshot""",
+        (posting_id,),
+    )
 
 
 def _match_keys(conn: psycopg.Connection, posting_id: int) -> set[tuple]:
