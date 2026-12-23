@@ -1,7 +1,14 @@
-"""Fair Political Practices Commission monthly hearings."""
+"""Fair Political Practices Commission monthly hearings.
+
+The hearings page has a calendar for one year, whose dates link to agendas once they're
+posted, and a "View current agenda" button. In December the calendar switches to the new year
+with no agendas linked yet, which leaves only the button. Its agenda is dated from the "Event
+Details" box on the agenda page.
+"""
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 from bs4 import BeautifulSoup
@@ -10,9 +17,11 @@ from tracker.http import Fetcher
 from tracker.models import DocLink, Item, Posting
 from tracker.scrapers import register
 from tracker.scrapers.base import Scraper
-from tracker.scrapers.common import clean, is_document, needs_details, parse_long_date, text
+from tracker.scrapers.common import clean, is_document, long_date, needs_details, parse_long_date, text
 
 LISTING = "https://www.fppc.ca.gov/about-fppc/commission-hearings/"
+# "Type Commission Hearing Date Thursday, December 03, 2026 Time 10:00 AM"
+EVENT_DATE = re.compile(r"\bDate\s+(?:\w+day,\s+)?(\w+\s+\d{1,2},\s+\d{4})\s+Time\b")
 ITEM_START = re.compile(r"^(\d+)\.\s+(.*)$", re.S)
 
 
@@ -20,9 +29,20 @@ ITEM_START = re.compile(r"^(\d+)\.\s+(.*)$", re.S)
 class FPPC(Scraper):
     agency_id = "fppc"
 
-    def fetch(self, fetcher: Fetcher) -> list[Posting]:
+    def fetch(self, fetcher: Fetcher, today: dt.date | None = None) -> list[Posting]:
+        today = today or dt.date.today()
         postings = []
         for url, label in self.parse_listing(fetcher.get(LISTING).content):
+            page: bytes | None = None
+            past = False
+            if not label:  # only the "current agenda" button links it
+                page = fetcher.get(url).content
+                date = self.agenda_date(page)
+                if date is None:
+                    self.warnings.append(f"couldn't find the hearing date on {url}")
+                    continue
+                label = long_date(date)
+                past = date < today
             p = Posting(
                 # e.g. "2026/oct-2026-agenda"
                 external_key="/".join(url.rstrip("/").lower().rsplit("/", 2)[-2:]),
@@ -30,15 +50,18 @@ class FPPC(Scraper):
                 meeting_date=parse_long_date(label),
                 url=url,
             )
-            if needs_details(p.meeting_date):
-                p.items, p.documents = self.parse_agenda(fetcher.get(url).content, url)
+            if needs_details(p.meeting_date, today):
+                p.items, p.documents = self.parse_agenda(page or fetcher.get(url).content, url)
+                # A hearing that's over and off the calendar: leave it as stored, if it is.
+                p.partial = past
             else:
                 p.partial = True
             postings.append(p)
         return postings
 
     def parse_listing(self, html: bytes) -> list[tuple[str, str]]:
-        """(agenda URL, date label) for each hearing with a posted agenda."""
+        """(agenda URL, date label) for each hearing with a posted agenda. The label is empty for
+        a current agenda that the calendar doesn't link."""
         soup = BeautifulSoup(html, "html.parser")
         main = soup.find("main") or soup
         out: dict[str, str] = {}
@@ -50,8 +73,14 @@ class FPPC(Scraper):
             if parse_long_date(label):
                 out[url] = label
             else:
-                out.setdefault(url, label)  # "View current agenda": dated by its own link if listed
-        return [(u, l) for u, l in out.items() if parse_long_date(l)]
+                out.setdefault(url, "")  # "View current agenda": dated by its own link if listed
+        return list(out.items())
+
+    @staticmethod
+    def agenda_date(html: bytes) -> dt.date | None:
+        soup = BeautifulSoup(html, "html.parser")
+        m = EVENT_DATE.search(text(soup.find("main") or soup))
+        return parse_long_date(m[1]) if m else None
 
     def parse_agenda(self, html: bytes, url: str) -> tuple[list[Item], list[DocLink]]:
         soup = BeautifulSoup(html, "html.parser")
