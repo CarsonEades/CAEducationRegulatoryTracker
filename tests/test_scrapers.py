@@ -112,6 +112,27 @@ def test_fppc_listing_and_agenda():
     assert (docs[1].label, docs[1].item_index) == ("Gatto and Meister - Stipulation", 2)
 
 
+def test_fppc_new_year_calendar_without_agendas():
+    """In December the page shows next year's calendar, with no agendas linked from it yet."""
+    from tracker.scrapers.fppc import LISTING, FPPC
+
+    dec = "https://www.fppc.ca.gov/events/commission-hearings/2026/dec-2026-agenda/"
+    listing = (FIX / "fppc/commission-hearings-2027.html").read_bytes()
+    fetcher = FakeFetcher({LISTING: (listing, "text/html"),
+                           dec: ((FIX / "fppc/dec-2026-agenda.html").read_bytes(), "text/html")})
+    p, = FPPC().fetch(fetcher, dt.date(2026, 12, 23))
+    assert (p.external_key, p.title) == ("2026/dec-2026-agenda", "Commission Hearing - December 3, 2026")
+    assert p.meeting_date == dt.date(2026, 12, 3)  # not the first date in the text, "January 1, 2027"
+    assert len(p.items) == 21 and p.partial  # over: a stored copy is left as it is
+    before, = FPPC().fetch(fetcher, dt.date(2026, 12, 1))
+    assert not before.partial  # still upcoming: watched for changes
+    assert fetcher.requests.count(dec) == 2  # read once per check
+
+    fetcher.pages[dec] = ("<main>No details</main>", "text/html")
+    scraper = FPPC()
+    assert scraper.fetch(fetcher, dt.date(2026, 12, 23)) == [] and "couldn't find the hearing date" in scraper.warnings[0]
+
+
 def test_calpers_listing_and_committee_page():
     from tracker.scrapers.calpers import CalPERS
 

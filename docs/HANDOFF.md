@@ -210,6 +210,9 @@ GitHub Actions (cron) → Python scrapers → Supabase Postgres ← React dashbo
   then `/Details/{Id}` pages.
 - **CalPERS:** only the two latest months of committee pages are read. Item numbers continue
   within a session across lists, to match CalPERS' own `-item-5a-` document names.
+- **FPPC:** in mid-December the calendar switches to the new year with no agendas linked, so only
+  the "View current agenda" button is left (this failed every check from Dec 19, 2026 until it was
+  handled). That agenda's date comes from the "Event Details" box on its page.
 - **OPSC:** includes meetings that don't have documents yet (e.g. webinars), so they're flagged
   early. The OPSC Online workshops accordion is skipped.
 - **CPAG:** has one list page per year (`cpag{YEAR}agendas.asp`). In January it fails until CDE
