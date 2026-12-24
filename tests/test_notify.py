@@ -99,3 +99,26 @@ def test_digest_respects_programs_and_lists_calendar_hearings(conn, fetcher, mon
     (to, subject, body), = sent
     assert to == ["budget@example.org"] and "1 hearing(s) on the calendar" in subject
     assert "No new or updated postings" in body
+
+
+def test_late_digest_still_includes_everything(conn, fetcher, monkeypatch):
+    sent = []
+    monkeypatch.setattr(notify, "send_email", lambda to, subj, body: sent.append(body) or True)
+    setup_posting(conn, fetcher, title="SBE November meeting")
+    conn.execute("update posting_events set created_at = now() - interval '30 hours'")
+    set_prefs(conn, add_user(conn), email_mode="daily")
+    assert notify.send_user_alerts(conn, "daily") == 1 and "SBE November meeting" in sent[0]
+    assert notify.send_user_alerts(conn, "daily") == 0
+
+
+def test_email_service_timeout_is_not_fatal(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("RESEND_API_KEY", "k")
+    monkeypatch.setenv("EMAIL_FROM", "t@example.org")
+
+    def timeout(*a, **kw):
+        raise httpx.ReadTimeout("slow")
+
+    monkeypatch.setattr(notify.httpx, "post", timeout)
+    assert notify.send_email(["x@example.org"], "s", "b") is False

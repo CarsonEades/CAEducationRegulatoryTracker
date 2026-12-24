@@ -74,7 +74,11 @@ function matchItems<O extends ItemLike, N extends ItemLike>(before: O[], now: N[
   return { pairs, removed: [...unmatchedOld].sort((a, b) => a - b).map((k) => before[k]) };
 }
 
-const fileName = (url: string) => decodeURIComponent(url.split("?")[0].split("/").pop() ?? "").toLowerCase();
+const fileName = (url: string) => {
+  const name = url.split("?")[0].split("/").pop() ?? "";
+  // A bare % in an address ("50%_report.pdf") can't be decoded.
+  try { return decodeURIComponent(name).toLowerCase(); } catch { return name.toLowerCase(); }
+};
 
 export function snapshotAtReview(versions: Version[], reviewedAt: string | null): Snapshot | null {
   if (!reviewedAt) return null;

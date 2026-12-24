@@ -320,6 +320,26 @@ A third program (`transcripts`), collected by `tracker/transcripts.py` for two a
 - **To load older years,** change `START` and clear `history_done` in `crawl_state`; check space first
   (all of 2018 on would be about 1.4 GB).
 
+### Review of all three trackers (Dec 24, 2026)
+- **New SQL functions** need `revoke ... from public, anon, authenticated` if they shouldn't be callable
+  through the API: Supabase grants new functions to the API roles directly.
+- **Numbers in captions:** the search index reads "K-12" as "k" and "-12". `transcript_filter` allows
+  for that when narrowing down a keyword.
+- **CDE lists that fail** wait their refresh time before the next try, so CPAG's missing January page
+  doesn't hold up SBE and ACCS. Documents that failed with a site error are retried after a day.
+- **Each posting is committed as it's stored** (`run_agency`), so one failure doesn't undo the rest and
+  a review made during a long check can't hide a change.
+- **Publications whose listing changes** are always downloaded again, and retried if that fails or is
+  deferred, because the change is only seen once.
+- **`keyword_pattern`** asks for a word boundary only next to a letter or digit, so "Acme, Inc." and
+  "U.S." match. `keywordRegex` in `web/src/util.tsx` mirrors it; change both together.
+- **`search_all`** ranks first and makes excerpts of only the best 100 (three per posting).
+- **Digest** looks back 3 days; `notifications_sent` prevents repeats.
+- **Known, not fixed:** two hearings by one committee on the same day are told apart by their order on
+  the page (`to_postings`), so a second one listed above the first would take over its record. A fix
+  changes stored keys and needs a migration that keeps reviews, notes and calendar entries.
+- **Known, not fixed:** captions joined with a slash ("LCFF/LCAP") can be missed by a keyword.
+
 ### External addresses (check all of these after any rename)
 - Dashboard: `https://carsoneades.github.io/CAEducationRegulatoryTracker` (GitHub Pages).
 - Supabase **Authentication → URL Configuration**: Site URL and Redirect URLs = the dashboard.

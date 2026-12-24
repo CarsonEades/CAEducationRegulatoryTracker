@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Keyword, Status } from "./types";
 
 export function fmtDate(d: string | null): string {
@@ -52,7 +52,10 @@ export function keywordRegex(k: Pick<Keyword, "term" | "match_type">, transcript
     const term = transcript ? k.term.replace(/-/g, " ") : k.term;
     const body = term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
       .replace(/\s+/g, transcript ? "[-\\s]+" : "\\s+");
-    return new RegExp(`\\b${body}${k.match_type === "word" ? "(s|es|'s)?" : ""}\\b`, "gi");
+    // No word boundary next to punctuation: "Acme, Inc." has none after its last period.
+    const start = /^\w/.test(term.trim()) ? "\\b" : "";
+    const end = /\w$/.test(term.trim()) ? `${k.match_type === "word" ? "(s|es|'s)?" : ""}\\b` : "";
+    return new RegExp(start + body + end, "gi");
   } catch {
     return null;
   }
@@ -83,8 +86,14 @@ export function Highlight({ text, patterns }: { text: string; patterns: (RegExp 
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Only the newest request counts: a slow earlier one mustn't replace its result.
+  const latest = useRef(0);
   const run = useCallback(() => {
-    load().then(setData, (e) => setError(String(e?.message ?? e)));
+    const mine = ++latest.current;
+    load().then(
+      (d) => { if (mine === latest.current) { setData(d); setError(null); } },
+      (e) => { if (mine === latest.current) setError(String(e?.message ?? e)); },
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   useEffect(run, [run]);

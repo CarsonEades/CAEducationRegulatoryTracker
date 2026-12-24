@@ -55,9 +55,14 @@ export default function Settings({ userId }: { userId: string }) {
 
   const hasPrograms = prefs.programs !== undefined;
   const programs: Program[] = prefs.programs ?? ["education", "budget", "transcripts"];
+  const sourcesOf = (p: Program) => data!.agencies.filter((a) => (a.program ?? "education") === p).map((a) => a.id);
+  const hasSources = (p: Program) => prefs!.agency_ids === null || sourcesOf(p).some((id) => prefs!.agency_ids!.includes(id));
   function toggleProgram(p: Program, on: boolean) {
     const next = on ? [...new Set([...programs, p])] : programs.filter((x) => x !== p);
-    setPrefs({ ...prefs!, programs: next.length === 3 ? null : next });
+    // Someone with a list of sources gets this section's too; otherwise turning it on does nothing.
+    const ids = prefs!.agency_ids;
+    const agency_ids = on && ids && !hasSources(p) ? [...ids, ...sourcesOf(p)] : ids;
+    setPrefs({ ...prefs!, agency_ids, programs: next.length === 3 ? null : next });
   }
   const shownAgencies = data.agencies.filter((a) => programs.includes(a.program ?? "education"));
 
@@ -99,6 +104,7 @@ export default function Settings({ userId }: { userId: string }) {
             <label key={p} className="inline">
               <input type="checkbox" checked={programs.includes(p)}
                      onChange={(e) => toggleProgram(p, e.target.checked)} /> {PROGRAM_LABEL[p]}
+              {programs.includes(p) && !hasSources(p) && <b> (no email: none of its sources are ticked below)</b>}
             </label>
           ))}
         </fieldset>

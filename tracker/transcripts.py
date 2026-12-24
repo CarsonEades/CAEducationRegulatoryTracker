@@ -328,6 +328,7 @@ def _read_captions(conn, fetcher, agency_id: str, today: dt.date, result) -> tup
          CAPTIONS_PER_RUN)).fetchall()
     loaded, errors = 0, []
     for posting_id, url, date, status, sha in waiting:
+        failed = False
         try:
             player, captions = parse_video_page(fetcher.get(url).content)
             data = fetcher.get(captions).content if captions else b""
@@ -337,6 +338,7 @@ def _read_captions(conn, fetcher, agency_id: str, today: dt.date, result) -> tup
         except FetchError as e:
             player, captions, data = None, None, b""
             if "HTTP 404" not in str(e):  # not there yet is normal
+                failed = True
                 errors.append(str(e))
         conn.execute("""update transcripts set player_id = coalesce(%s, player_id), attempts = attempts + 1,
                           caption_url = coalesce(%s, caption_url), checked_at = now() where posting_id = %s""",
@@ -347,7 +349,8 @@ def _read_captions(conn, fetcher, agency_id: str, today: dt.date, result) -> tup
                 if _store_captions(conn, posting_id, date, data, new_sha, today, history=date < began):
                     result.new.append(posting_id)
                 loaded += 1
-        elif status == "pending" and date < today - dt.timedelta(days=GIVE_UP_DAYS):
+        # A site error doesn't show that there are no captions, so that video is tried again.
+        elif status == "pending" and not failed and date < today - dt.timedelta(days=GIVE_UP_DAYS):
             conn.execute("update transcripts set status = 'missing' where posting_id = %s", (posting_id,))
         conn.commit()
     return loaded, errors

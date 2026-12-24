@@ -44,3 +44,12 @@ def test_cannot_change_someone_elses_prefs_or_scraper_data(conn):
     conn.execute("reset role")
     assert conn.execute("select email_mode from user_prefs where user_id = %s", (bob,)).fetchone()[0] == "none"
     assert conn.execute("select count(*) from agencies where name = 'x'").fetchone()[0] == 0
+
+
+def test_matching_functions_cannot_be_called_through_the_api(conn):
+    for role in ("anon", "authenticated"):
+        for f in ("rematch(bigint[], bigint[])", "rematch_transcripts(bigint[], bigint[], boolean)"):
+            assert not conn.execute("select has_function_privilege(%s, %s, 'execute')", (role, f)).fetchone()[0]
+    allowed = "select has_function_privilege(%s, 'transcript_stats()', 'execute')"
+    assert conn.execute(allowed, ("authenticated",)).fetchone()[0]
+    assert not conn.execute(allowed, ("anon",)).fetchone()[0]

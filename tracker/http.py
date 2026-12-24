@@ -202,6 +202,9 @@ class Fetcher:
                 continue
             except httpx.HTTPStatusError as e:
                 raise FetchError(f"HTTP {e.response.status_code} for {url}") from e
+            except (httpx.HTTPError, httpx.InvalidURL) as e:
+                # A redirect loop, a garbled body or a malformed link: only this address is bad.
+                raise FetchError(f"{type(e).__name__} for {url}: {e}") from e
             except FetchError as e:
                 if isinstance(e, BlockedError) or "larger than" in str(e):
                     raise  # retrying right away would only prolong a block

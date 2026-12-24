@@ -124,7 +124,7 @@ def run(conn: psycopg.Connection, fetcher: Fetcher, agency_ids: list[str] | None
             continue
         hours = CHECK_EVERY_HOURS.get(agency_id)
         if hours and conn.execute(
-                """select last_checked_at > now() - make_interval(hours => %s)
+                """select last_checked_at > now() - %s * interval '1 hour'
                    from agencies where id = %s""", (hours, agency_id)).fetchone()[0]:
             results.append(AgencyResult(agency_id, ok=True, skipped=True,
                                         note=f"checked at most every {hours:g} hours (CHECK_EVERY_HOURS)"))
@@ -172,6 +172,10 @@ def run_agency(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str,
                 result.updated.append(posting_id)
             else:
                 result.unchanged += 1
+            # Save each posting as it's done: a later failure doesn't undo it, and a change is
+            # visible right away rather than after minutes of other downloads (a review made in
+            # between would look as if it covered the change).
+            conn.commit()
         note = "; ".join(dict.fromkeys(warnings))[:2000] or None
         result.note = note
         conn.execute(
@@ -286,6 +290,7 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
     stored: dict[str, tuple[str | None, str | None]] = {}
     recent: set[str] = set()  # checked within DOC_RECHECK_HOURS
     too_large: set[str] = set()
+    outdated: set[str] = set()  # the last download failed or was deferred; the copy may be old
     if posting_id is not None:
         for url, sha, text, fresh, error in conn.execute(
                 """select url, sha256, text,
@@ -297,12 +302,17 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
                 recent.add(url)
             if error and "larger than" in error:
                 too_large.add(url)  # don't download a huge file again every run
+            elif sha is not None and error and not error.startswith(
+                    ("could not read", "unsupported", "HTTP 4")):
+                outdated.add(url)
 
     p.documents = p.documents[:MAX_DOCS_PER_POSTING]
     # Re-download documents for new and recent meetings, and for a publication whose listing
     # changed (e.g. DOF posting a revised trailer bill under the same address).
-    refresh = (posting_id is None or is_active(p, today)
-               or (p.kind == "publication" and content_hash(p) != old_hash))
+    # That happens however recently they were downloaded, since the change is only seen once.
+    publication = posting_id is not None and p.kind == "publication"
+    listing_changed = publication and content_hash(p) != old_hash
+    refresh = posting_id is None or is_active(p, today)
     docs: dict[str, FetchedDocument] = {}
     fetched: set[str] = set()  # attempted this run
     revised = False      # a document we already had has new contents
@@ -315,7 +325,8 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
             docs[d.url] = FetchedDocument(None, None, "file too large to download for searching")
         elif not fetch_docs:
             docs[d.url] = FetchedDocument(prev_sha, prev_text, None if prev_sha else skipped_doc_note)
-        elif prev_sha is None or (refresh and d.url not in recent):
+        elif (prev_sha is None or listing_changed or (refresh and d.url not in recent)
+              or (publication and d.url in outdated)):
             got = fetch_document(fetcher, d.url)
             got.text = _strip_nul(got.text)
             fetched.add(d.url)
