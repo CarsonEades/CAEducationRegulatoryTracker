@@ -27,6 +27,9 @@ on:
 # default, or "cloud"), or for a single manual run the cde_runner input. With
 # "cloud", the office job doesn't run and GitHub's servers check CDE. Both
 # share one pacing queue in the database.
+permissions:
+  contents: read
+
 env:
   OFFICE_AGENCIES: ${{ vars.OFFICE_AGENCIES || 'sbe,accs,cpag' }}
   CDE_MIN_GAP_MINUTES: ${{ vars.CDE_MIN_GAP_MINUTES }}

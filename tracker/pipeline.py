@@ -14,7 +14,7 @@ import psycopg
 from tracker.agenda import AGENDA_VERSION, split_agenda
 from tracker.agencies import AGENCIES, BY_ID
 from tracker.documents import FetchedDocument, fetch_document
-from tracker.http import Fetcher
+from tracker.http import Fetcher, is_web_link
 from tracker.models import Item, Posting
 from tracker.same_day import match_same_day
 from tracker.scrapers import get_scraper
@@ -270,6 +270,9 @@ def store_posting(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str, p:
                   warnings: list[str] | None = None) -> tuple[str, int]:
     """Insert or update one posting. Returns ('new' | 'updated' | 'unchanged', id)."""
     _strip_nul_posting(p)
+    # Links come from other sites' pages and end up in the dashboard: keep only web addresses.
+    p.documents = [d for d in p.documents if is_web_link(d.url)]
+    p.url = p.url if is_web_link(p.url) else None
     row = conn.execute(
         """select id, content_hash, is_baseline,
                   items_version, meeting_date,

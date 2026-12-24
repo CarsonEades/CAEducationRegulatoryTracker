@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import type { Doc, Item, Keyword, Match, Note, PostingRow, Program, Review } from "../types";
 import {
-  Highlight, StatusBadge, dateLabel, fmtDate, fmtDateTime, fmtTime, keywordRegex, must, programPath, useLoad,
+  Highlight, StatusBadge, dateLabel, fmtDate, fmtDateTime, fmtTime, keywordRegex, must, person, programPath, useLoad,
 } from "../util";
 import { TranscriptView } from "./Transcripts";
 import { type Changes, type Version, diff, isEmpty, snapshotAtReview } from "../changes";
@@ -118,7 +118,7 @@ export default function PostingPage({ id, userId, at, onProgram }: {
 
       {p.status === "updated" && versions && (
         <ChangesSinceReview changes={changes} reviewedAt={p.last_reviewed_at}
-                            reviewedBy={p.last_reviewed_by_name || p.last_reviewed_by_email} />
+                            reviewedBy={person({ display_name: p.last_reviewed_by_name, email: p.last_reviewed_by_email ?? "" })} />
       )}
 
       <section className="review-box">
@@ -129,7 +129,7 @@ export default function PostingPage({ id, userId, at, onProgram }: {
           <ul className="reviews">
             {reviews.map((r) => (
               <li key={r.id}>
-                <b>{r.profiles?.display_name || r.profiles?.email}</b> reviewed {fmtDateTime(r.reviewed_at)}
+                <b>{person(r.profiles)}</b> reviewed {fmtDateTime(r.reviewed_at)}
                 {r.note && <>: {r.note}</>}
                 {r.user_id === userId && <button className="link" onClick={() => undo(r.id)}>undo</button>}
               </li>
@@ -239,7 +239,7 @@ function Notes({ postingId, notes, userId, onChange }: {
           {notes.map((n) => (
             <li key={n.id}>
               <div className="muted small-text">
-                <b>{n.profiles?.display_name || n.profiles?.email}</b> · {fmtDateTime(n.created_at)}
+                <b>{person(n.profiles)}</b> · {fmtDateTime(n.created_at)}
                 {n.edited_at && " (edited)"}
                 {n.user_id === userId && editing !== n.id && (
                   <>

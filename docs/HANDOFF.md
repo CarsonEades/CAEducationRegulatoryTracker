@@ -342,6 +342,21 @@ A third program (`transcripts`), collected by `tracker/transcripts.py` for two a
   easier to notice than notes on the wrong hearing. Stored keys never change.
 - **Known, not fixed:** captions joined with a slash ("LCFF/LCAP") can be missed by a keyword.
 
+### Security review (Dec 24, 2026)
+- **No email was sent from at least Nov 14 to Dec 24:** `RESEND_API_KEY` was blank, and the digest
+  job still succeeded. Now a run with unsent email reports an error, and the digest fails.
+- **The repository and its run logs are public.** Never log email addresses or a service's full reply.
+- **Database permissions** (`20261226000001_security_fixes.sql`): signed-out visitors can call only
+  `calendar_ics`. New functions aren't callable without signing in unless granted. The team can write
+  only the columns the dashboard fills in; if a page needs to save a new column on `profiles`,
+  `reviews`, `posting_notes` or `calendar_feeds`, grant it.
+- **People can be deleted;** `user_id` on reviews and notes is then null.
+- **Links from other sites** must be public web addresses (`http.is_web_link`), including redirects.
+- **The calendar deploy** pins its tool and version, and only the deploy step sees the access token.
+  `tests/test_security.py` has a test for each of these.
+- **Settings this depends on:** sign-ups and anonymous sign-ins off in Supabase, and no self-hosted
+  runner registered in GitHub.
+
 ### External addresses (check all of these after any rename)
 - Dashboard: `https://carsoneades.github.io/CAEducationRegulatoryTracker` (GitHub Pages).
 - Supabase **Authentication → URL Configuration**: Site URL and Redirect URLs = the dashboard.

@@ -27,6 +27,11 @@ export function programPath(program: string | undefined, path: string): string {
   return program === "budget" || program === "transcripts" ? `#/${program}${path ? "/" + path : ""}` : `#/${path}`;
 }
 
+/** Reviews and notes stay when someone leaves the team, without their name. */
+export function person(p: { display_name: string | null; email: string } | null | undefined): string {
+  return p?.display_name || p?.email || "a former team member";
+}
+
 export function fmtDateTime(d: string | null): string {
   if (!d) return "never";
   return new Date(d).toLocaleString(undefined, {

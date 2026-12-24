@@ -201,9 +201,14 @@ runner is no longer used.
    - Project URL and anon key: **Project Settings → API**.
    - Database connection string: **Connect → Session pooler**. This is `DATABASE_URL`.
 
+**When someone leaves:** delete them under **Authentication → Users**. Their sign-in, email settings and
+private calendar link stop working. Their reviews, notes and keywords stay, shown as "a former team
+member".
+
 ### 2. Resend (email, free tier)
 Create an account at https://resend.com, verify a sending domain (or use their test sender
-while trying it out), and create an API key.
+while trying it out), and create an API key. If an email is due and can't be sent, the **Daily digest**
+run fails, so GitHub tells you.
 
 ### 3. GitHub repository
 1. Push this code to a GitHub repo.
@@ -219,7 +224,8 @@ while trying it out), and create an API key.
    Run workflow**.
 
 ### 4. Calendar feed (Outlook)
-1. Create a Supabase access token at https://supabase.com/dashboard/account/tokens.
+1. Create a Supabase access token at https://supabase.com/dashboard/account/tokens. It's needed only
+   when deploying, so delete it afterwards and make a new one for the next deploy.
 2. Add repository **secrets** `SUPABASE_ACCESS_TOKEN` (that token) and `SUPABASE_PROJECT_REF` (the
    id in your project's URL, `https://<ref>.supabase.co`).
 3. Run **Actions → Deploy calendar feed → Run workflow**. It deploys

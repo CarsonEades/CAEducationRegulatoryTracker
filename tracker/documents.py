@@ -76,12 +76,24 @@ def html_text(data: bytes) -> str:
     return root.get_text(" ", strip=True)
 
 
+# A few hundred KB can unzip to gigabytes; real documents' text is far smaller than this.
+MAX_UNZIPPED = 60 * 1024 * 1024
+
+
+def _unzip(z, name: str, limit: int = MAX_UNZIPPED) -> bytes:
+    with z.open(name) as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("the file is too large once unzipped")
+    return data
+
+
 def docx_text(data: bytes) -> str:
     import re
     import zipfile
 
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        xml = z.read("word/document.xml").decode("utf-8", errors="replace")
+        xml = _unzip(z, "word/document.xml").decode("utf-8", errors="replace")
     xml = re.sub(r"</w:p>", "\n", xml)
     # Tabs and line breaks separate words ("Item 5<tab>Charter petition").
     xml = re.sub(r"<w:(?:tab|br|cr)(?:\s[^>]*)?/>", " ", xml)
@@ -97,7 +109,10 @@ def pptx_text(data: bytes) -> str:
         slides = sorted((n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
                         key=lambda n: int(re.search(r"(\d+)", n.rsplit("/", 1)[1])[1]))
         parts = []
+        left = MAX_UNZIPPED
         for n in slides:
-            xml = z.read(n).decode("utf-8", errors="replace")
+            raw = _unzip(z, n, left)
+            left -= len(raw)
+            xml = raw.decode("utf-8", errors="replace")
             parts.append(html.unescape(" ".join(re.findall(r"<a:t>([^<]*)</a:t>", xml))))
     return "\n".join(parts)
