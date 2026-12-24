@@ -289,9 +289,49 @@ def test_migrations_apply_on_top_of_hand_applied_schema(conn):
     later = ["20261031000001_paced_crawling.sql", "20261102000001_crawl_log_origin.sql",
              "20261105000001_posting_versions.sql", "20261113000001_publication_kind.sql",
              "20261113000002_budget.sql", "20261223000001_agenda_items_and_dates.sql",
-             "20261224000001_transcripts.sql"]
+             "20261224000001_transcripts.sql", "20261225000001_review_fixes.sql"]
     assert migrate(conn) == later
     names = {r[0] for r in conn.execute("select name from schema_migrations")}
     assert names == {"20261030000001_init.sql", *later}
     assert migrate(conn) == []
     assert conn.execute("select to_regclass('public.crawl_log') is not null").fetchone()[0]
+
+
+def test_unreadable_list_does_not_hold_up_other_agencies(conn, cde_fetcher):
+    # As in January, before CDE makes the new year's CPAG page.
+    clock = Clock()
+    for _ in range(4):
+        run(conn, cde_fetcher, clock, agencies=("cpag", "sbe"))
+        clock.advance(hours=2)
+    assert "cpag" in cde_fetcher.requests[0]
+    assert cde_fetcher.requests[1:] == [SBE_LIST, SBE_SEP, SBE_JUL]
+    clock.advance(hours=24)
+    run(conn, cde_fetcher, clock, agencies=("cpag", "sbe"))
+    assert "cpag" in cde_fetcher.requests[-1]  # tried again a day later
+
+
+def test_list_that_stops_working_does_not_hold_up_other_agencies(conn, cde_fetcher):
+    clock = Clock()
+    for _ in range(5):
+        run(conn, cde_fetcher, clock)
+        clock.advance(hours=2)
+    del cde_fetcher.pages[ACCS_LIST]
+    clock.advance(hours=48)
+    cde_fetcher.requests.clear()
+    for _ in range(3):
+        run(conn, cde_fetcher, clock)
+        clock.advance(hours=2)
+    assert SBE_LIST in cde_fetcher.requests and cde_fetcher.requests.count(ACCS_LIST) == 1
+
+
+def test_document_is_retried_after_a_site_error_but_not_when_missing(conn, cde_fetcher):
+    clock = Clock()
+    for _ in range(3):
+        run(conn, cde_fetcher, clock)
+        clock.advance(hours=2)
+    conn.execute("update documents set fetch_error = 'HTTP 404 for x', fetched_at = now() - interval '2 days'")
+    assert paced.next_document(conn, ["sbe"], dt.date(2026, 9, 1)) is None
+    conn.execute("update documents set fetch_error = 'HTTP 503 for x'")
+    assert paced.next_document(conn, ["sbe"], dt.date(2026, 9, 1)) is not None
+    conn.execute("update documents set fetched_at = now()")
+    assert paced.next_document(conn, ["sbe"], dt.date(2026, 9, 1)) is None

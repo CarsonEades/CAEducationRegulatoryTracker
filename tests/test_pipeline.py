@@ -232,7 +232,7 @@ def test_nul_characters_in_text_are_dropped(conn, fetcher):
 
 
 def test_rarely_checked_agency_waits_between_checks(conn, fetcher, monkeypatch):
-    monkeypatch.setattr(pipeline, "CHECK_EVERY_HOURS", {"sbe": 6})
+    monkeypatch.setattr(pipeline, "CHECK_EVERY_HOURS", {"sbe": 6.0})  # a float, as the setting is read
     calls = []
 
     class Fake:
@@ -309,3 +309,89 @@ def test_unchanged_rerun_adds_no_version(conn, fetcher):
     conn.commit()
     assert conn.execute("select count(*) from posting_versions where posting_id = %s",
                         (pid,)).fetchone()[0] == 1
+
+
+def test_revised_publication_is_downloaded_again(conn, fetcher):
+    from tracker.http import BudgetExceeded
+
+    mark_succeeded_before(conn, "dof_trailer_bills")
+    url = "https://trailerbill.dof.ca.gov/public/pdf/1"
+
+    def bill(day):
+        return [Posting("tbl-1", "Trailer bill", kind="publication", meeting_date=dt.date(2026, 6, day),
+                        documents=[DocLink(url)])]
+
+    def stored():
+        return conn.execute("select text from documents").fetchone()[0]
+
+    def check(day):
+        return run_once(conn, fetcher, bill(day), agency="dof_trailer_bills")
+
+    fetcher.pages[url] = ("v1", "text/plain")
+    check(1)
+    fetcher.pages[url] = ("v2", "text/plain")
+    check(2)  # within DOC_RECHECK_HOURS of the first download
+    assert stored() == "v2"
+
+    fetcher.pages[url] = ("v3", "text/plain")
+    real_get = fetcher.get
+
+    def over_limit(u):
+        raise BudgetExceeded("document limit for the site reached this run")
+
+    fetcher.get = over_limit
+    check(3)
+    assert stored() == "v2"
+    fetcher.get = real_get
+    check(3)  # the listing hasn't changed again, but the download is still owed
+    assert stored() == "v3"
+    fetcher.requests.clear()
+    check(3)
+    assert fetcher.requests == []
+
+
+def test_keywords_with_punctuation_at_the_ends(conn):
+    def found(term, kind, body):
+        return conn.execute("select %s ~* keyword_pattern(%s, %s)", (body, term, kind)).fetchone()[0]
+
+    assert found("Acme, Inc.", "word", "the Acme, Inc. appeal") and found("U.S.", "phrase", "the U.S. budget")
+    assert found("(a)(1)", "phrase", "section 5(a)(1) of")
+    assert found("charter", "word", "two charters") and not found("charter", "word", "chartered")
+    assert not found("charter", "phrase", "charters")
+
+
+def test_postings_before_a_failure_are_kept(conn, fetcher, monkeypatch):
+    mark_succeeded_before(conn)
+    conn.commit()
+    real = pipeline.store_posting
+
+    def store(conn, fetcher, agency_id, p, *a, **kw):
+        if p.external_key == "bad":
+            raise RuntimeError("odd posting")
+        return real(conn, fetcher, agency_id, p, *a, **kw)
+
+    monkeypatch.setattr(pipeline, "store_posting", store)
+    r = run_once(conn, fetcher, [nov_meeting(documents=[]), nov_meeting(external_key="bad", documents=[])])
+    assert not r.ok
+    assert conn.execute("select count(*) from posting_events").fetchone()[0] == 1
+
+
+def test_word_document_text_keeps_words_apart():
+    import io
+    import zipfile
+
+    from tracker.documents import docx_text
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", "<w:pPr><w:tabs><w:tab w:val='left'/></w:tabs></w:pPr><w:t>Item 5</w:t><w:tab/>"
+                   "<w:t>Char</w:t><w:t>ter</w:t><w:br/><w:t>Health &amp; Safety</w:t></w:p>")
+    assert docx_text(buf.getvalue()).strip() == "Item 5 Charter Health & Safety"
+
+
+def test_search_shows_the_best_three_hits_per_posting(conn, fetcher):
+    mark_succeeded_before(conn)
+    items = [Item(f"Charter item {n}", number=str(n)) for n in range(6)]
+    pid = run_once(conn, fetcher, [nov_meeting(documents=[], items=items)]).new[0]
+    rows = conn.execute("select posting_id, source, headline from search_all('charter')").fetchall()
+    assert len(rows) == 3 and all(r[:2] == (pid, "item") and "<b>Charter</b>" in r[2] for r in rows)

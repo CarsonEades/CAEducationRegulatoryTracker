@@ -44,3 +44,11 @@ def test_empty_user_agent_setting_falls_back_to_default(monkeypatch):
     assert http.user_agent().startswith("CA-Education-Agency-Tracker/")
     monkeypatch.setenv("TRACKER_USER_AGENT", "Our Org Tracker (ops@example.org)")
     assert http.user_agent() == "Our Org Tracker (ops@example.org)"
+
+
+def test_redirect_loops_and_bad_links_are_fetch_errors(monkeypatch):
+    f = make_fetcher(lambda req: httpx.Response(302, headers={"location": str(req.url)}), monkeypatch)
+    with pytest.raises(http.FetchError):
+        f.get("https://example.org/loop.pdf")
+    with pytest.raises(http.FetchError):
+        f.get("https://example.org:bad/x.pdf")

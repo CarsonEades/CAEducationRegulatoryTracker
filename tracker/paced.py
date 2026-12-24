@@ -118,14 +118,20 @@ def choose_task(state: dict, agency_ids: list[str], today: dt.date, now: dt.date
     def listing(a):
         return Task(a, "listing", CDE_AGENCIES[a].listing_url)
 
-    for a in agency_ids:
+    # A list that couldn't be read (CPAG's in January, before CDE makes the new year's page)
+    # waits its usual refresh time, so it doesn't take every run from the other agencies.
+    failed = state.get("listing_failed", {})
+    readable = [a for a in agency_ids
+                if a not in failed or _older_than(failed[a], now, _refresh_hours(a))]
+    for a in readable:
         if a not in listings:
             return listing(a)
-    tracked = [(a, m) for a in agency_ids for m in listings[a]["meetings"][:RECENT_MEETINGS]]
+    known = [a for a in agency_ids if a in listings]
+    tracked = [(a, m) for a in known for m in listings[a]["meetings"][:RECENT_MEETINGS]]
     for a, m in tracked:
         if m[1] not in agendas:
             return Task(a, "agenda", m[1], m)
-    stale = [a for a in agency_ids if _older_than(listings[a]["fetched_at"], now, _refresh_hours(a))]
+    stale = [a for a in readable if _older_than(listings[a]["fetched_at"], now, _refresh_hours(a))]
     if stale:
         return listing(min(stale, key=lambda a: listings[a]["fetched_at"]))
     for a, m in tracked:
@@ -134,7 +140,8 @@ def choose_task(state: dict, agency_ids: list[str], today: dt.date, now: dt.date
             return Task(a, "agenda", m[1], m)
     if document is not None:
         return document
-    fallback = listing(min(agency_ids, key=lambda a: listings[a]["fetched_at"]))
+    rested = [a for a in readable if a in listings] or known
+    fallback = listing(min(rested, key=lambda a: listings[a]["fetched_at"]) if rested else agency_ids[0])
     fallback.due = False
     return fallback
 
@@ -149,10 +156,14 @@ def next_document(conn, agency_ids: list[str], today: dt.date) -> Task | None:
            from documents d join postings p on p.id = d.posting_id
            where p.agency_id = any(%(agencies)s)
              and d.sha256 is null
-             and (d.fetch_error is null or d.fetch_error like 'not downloaded%%')
+             and (d.fetch_error is null or d.fetch_error like 'not downloaded%%'
+                  -- A timeout or server error may have passed; a missing or huge file hasn't.
+                  or (d.fetch_error not like 'HTTP 4%%' and d.fetch_error not like '%%larger than%%'
+                      and d.fetched_at < now() - interval '1 day'))
              and lower(split_part(d.url, '?', 1)) ~ %(searchable)s
              and (p.meeting_date is null or p.meeting_date >= %(today)s::date - %(window)s)
-           order by (p.meeting_date is null or p.meeting_date >= %(today)s::date) desc,
+           order by coalesce(d.fetch_error not like 'not downloaded%%', false),  -- retries last
+                    (p.meeting_date is null or p.meeting_date >= %(today)s::date) desc,
                     (coalesce(d.label, '') ~* '(attachment|handout|slides|appendix|exhibit)'),
                     abs(p.meeting_date - %(today)s::date) nulls first, d.id
            limit 1""",
@@ -288,6 +299,8 @@ def run_cde(conn: psycopg.Connection, fetcher: Fetcher, agency_ids: list[str],
         except FetchError as e:
             _log_request(conn, task.url, t, "error", str(e)[:500])
             # Don't pick the same broken page or file again on every run.
+            if task.kind == "listing":
+                state.setdefault("listing_failed", {})[task.agency_id] = t.isoformat()
             if task.kind == "agenda":
                 state["agendas"][task.url] = {"fetched_at": t.isoformat(), "error": str(e)[:300]}
             if task.kind == "document":
@@ -322,6 +335,7 @@ def run_cde(conn: psycopg.Connection, fetcher: Fetcher, agency_ids: list[str],
         elif task.kind == "listing":
             meetings = [[k, u, label, d.isoformat() if d else None]
                         for k, u, label, d in scraper.parse_listing(resp.content)]
+            state.get("listing_failed", {}).pop(task.agency_id, None)
             first = task.agency_id not in state["listings"]
             state["listings"][task.agency_id] = {"fetched_at": stamp, "meetings": meetings}
             if first:

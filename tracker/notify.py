@@ -19,7 +19,9 @@ log = logging.getLogger(__name__)
 # Don't email about events older than this. Stops a flood of old alerts
 # when someone first turns on email.
 IMMEDIATE_LOOKBACK = "2 days"
-DIGEST_LOOKBACK = "26 hours"
+# Longer than a day, so a digest that's late or fails is caught up by the next one
+# (notifications_sent keeps anything from being emailed twice).
+DIGEST_LOOKBACK = "3 days"
 
 
 def dashboard_url() -> str:
@@ -32,12 +34,16 @@ def send_email(to: list[str], subject: str, html_body: str) -> bool:
     if not key or not sender:
         log.warning("RESEND_API_KEY / EMAIL_FROM not set; not sending %r", subject)
         return False
-    resp = httpx.post(
-        "https://api.resend.com/emails",
-        headers={"Authorization": f"Bearer {key}"},
-        json={"from": sender, "to": to, "subject": subject, "html": html_body},
-        timeout=30,
-    )
+    try:
+        resp = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"from": sender, "to": to, "subject": subject, "html": html_body},
+            timeout=30,
+        )
+    except httpx.HTTPError as e:  # not sent, but the other people's emails still can be
+        log.error("email to %s failed: %s", to, e)
+        return False
     if resp.status_code >= 300:
         log.error("email to %s failed: %s %s", to, resp.status_code, resp.text[:500])
         return False
@@ -214,7 +220,7 @@ def send_user_alerts(conn: psycopg.Connection, mode: str) -> int:
             continue
         attention = sources_needing_attention(conn, uid) if mode == "daily" else []
         prefix = "Agency tracker" if mode == "immediate" else "Agency tracker daily digest"
-        heading = "New agency postings" if mode == "immediate" else "Last 24 hours"
+        heading = "New agency postings" if mode == "immediate" else "Since your last digest"
         subject = (subject_for(events, prefix) if events
                    else f"{prefix}: {len(hearings)} hearing(s) on the calendar this week")
         if send_email([email], subject, render(events, heading, hearings, attention)):

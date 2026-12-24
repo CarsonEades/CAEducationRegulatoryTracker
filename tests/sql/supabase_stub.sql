@@ -18,6 +18,6 @@ end $$;
 -- Supabase grants the API roles table access by default; RLS policies do the rest.
 alter default privileges in schema public grant all on tables to authenticated;
 alter default privileges in schema public grant all on sequences to authenticated;
-alter default privileges in schema public grant execute on functions to authenticated;
+alter default privileges in schema public grant execute on functions to authenticated, anon;
 grant usage on schema public to authenticated, anon;
 grant usage on schema auth to authenticated;

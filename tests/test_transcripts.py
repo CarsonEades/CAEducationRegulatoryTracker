@@ -261,3 +261,33 @@ def test_keywords_added_later(one_hearing, fetcher):
     ready, pending = conn.execute("select ready, pending from transcript_stats()").fetchone()
     assert (ready, pending) == (2, 0)
     assert len(conn.execute("select * from transcript_committees()").fetchall()) == 2
+
+
+def test_site_error_is_not_taken_for_missing_captions(conn, fetcher):
+    from tracker.http import FetchError
+
+    Archive(fetcher).add("h", "Assembly Rules Committee", TODAY - dt.timedelta(days=60), CHARTER)
+    real_get = fetcher.get
+
+    def flaky(url):
+        if "/media/" in url:
+            raise FetchError(f"HTTP 503 for {url}")
+        return real_get(url)
+
+    fetcher.get = flaky
+    run(conn, fetcher)
+    assert conn.execute("select status from transcripts").fetchone()[0] == "pending"
+    fetcher.get = real_get
+    due(conn)
+    run(conn, fetcher)
+    assert conn.execute("select status from transcripts").fetchone()[0] == "ready"
+
+
+def test_keywords_with_numbers_and_punctuation(conn, fetcher):
+    Archive(fetcher).add("h", "Assembly Education Committee", TODAY, vtt(
+        (5, "THE K-12 BUDGET"), (100, "AB-1234 IS NEXT"), (200, "AB 740 TOO"), (300, "ACME, INC. SPOKE")))
+    run(conn, fetcher)
+    for term, at in [("K-12", 5), ("K 12", 5), ("AB 1234", 100), ("AB-740", 200), ("Acme, Inc.", 300)]:
+        k, = conn.execute("insert into keywords (term, match_type, program) values (%s, 'phrase', 'transcripts') "
+                          "returning id", (term,)).fetchone()
+        assert conn.execute("select start_s from transcript_hits where keyword_id = %s", (k,)).fetchall() == [(at,)], term

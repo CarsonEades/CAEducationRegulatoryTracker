@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import io
 from dataclasses import dataclass
 
@@ -82,7 +83,9 @@ def docx_text(data: bytes) -> str:
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         xml = z.read("word/document.xml").decode("utf-8", errors="replace")
     xml = re.sub(r"</w:p>", "\n", xml)
-    return re.sub(r"<[^>]+>", "", xml)
+    # Tabs and line breaks separate words ("Item 5<tab>Charter petition").
+    xml = re.sub(r"<w:(?:tab|br|cr)(?:\s[^>]*)?/>", " ", xml)
+    return html.unescape(re.sub(r"<[^>]+>", "", xml))
 
 
 def pptx_text(data: bytes) -> str:
@@ -96,5 +99,5 @@ def pptx_text(data: bytes) -> str:
         parts = []
         for n in slides:
             xml = z.read(n).decode("utf-8", errors="replace")
-            parts.append(" ".join(re.findall(r"<a:t>([^<]*)</a:t>", xml)))
+            parts.append(html.unescape(" ".join(re.findall(r"<a:t>([^<]*)</a:t>", xml))))
     return "\n".join(parts)
