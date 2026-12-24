@@ -45,3 +45,7 @@ class Posting:
     # When the listing gives no date: how many characters at the start of the first document
     # to look in for a printed one ("January 9, 2026" under a report's title). 0 = don't.
     date_from_text: int = 0
+    # Set when external_key is only a date ("2026-04-06") plus the order on the page ("-2") for a
+    # second hearing that day. The pipeline then finds the stored hearing by what it is
+    # (tracker/same_day.py), since the order can change.
+    day_key: str | None = None

@@ -335,9 +335,11 @@ A third program (`transcripts`), collected by `tracker/transcripts.py` for two a
   "U.S." match. `keywordRegex` in `web/src/util.tsx` mirrors it; change both together.
 - **`search_all`** ranks first and makes excerpts of only the best 100 (three per posting).
 - **Digest** looks back 3 days; `notifications_sent` prevents repeats.
-- **Known, not fixed:** two hearings by one committee on the same day are told apart by their order on
-  the page (`to_postings`), so a second one listed above the first would take over its record. A fix
-  changes stored keys and needs a migration that keeps reviews, notes and calendar entries.
+- **Two hearings by one committee on one day** (2 dates in 276 hearings; Assembly Sub 1 on April 6,
+  2026) are matched to stored records by agenda link, then documents, then subject or time
+  (`tracker/same_day.py`), not by their order on the page. If only one hearing is stored and listed,
+  it's always the same one, revised. With more, an unclear one gets a record of its own: a duplicate is
+  easier to notice than notes on the wrong hearing. Stored keys never change.
 - **Known, not fixed:** captions joined with a slash ("LCFF/LCAP") can be missed by a keyword.
 
 ### External addresses (check all of these after any rename)
