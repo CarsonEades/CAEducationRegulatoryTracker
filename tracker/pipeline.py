@@ -16,6 +16,7 @@ from tracker.agencies import AGENCIES, BY_ID
 from tracker.documents import FetchedDocument, fetch_document
 from tracker.http import Fetcher
 from tracker.models import Item, Posting
+from tracker.same_day import match_same_day
 from tracker.scrapers import get_scraper
 from tracker.scrapers.common import printed_date
 
@@ -154,6 +155,7 @@ def run_agency(conn: psycopg.Connection, fetcher: Fetcher, agency_id: str,
             else:
                 raise EmptyResult(
                     f"found no postings (previously {last_count}); the page layout may have changed")
+        match_same_day(conn, agency_id, postings)
         result = AgencyResult(agency_id, ok=True)
         first_run = last_success is None
         seen_keys = set()

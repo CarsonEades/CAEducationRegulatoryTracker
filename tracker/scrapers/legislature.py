@@ -274,6 +274,7 @@ def to_postings(hearings: list[Hearing], listing_url: str, today: dt.date) -> li
                 docs.append(DocLink(url, label or None, agenda=is_agenda(label)))
         postings.append(Posting(
             external_key=key,
+            day_key=h.date.isoformat(),
             title=title,
             meeting_date=h.date,
             url=agenda_links[0][1] if agenda_links else listing_url,
