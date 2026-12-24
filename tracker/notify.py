@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import logging
 import os
+import re
 from collections import defaultdict
 
 import httpx
@@ -22,6 +23,10 @@ IMMEDIATE_LOOKBACK = "2 days"
 # Longer than a day, so a digest that's late or fails is caught up by the next one
 # (notifications_sent keeps anything from being emailed twice).
 DIGEST_LOOKBACK = "3 days"
+
+
+# Emails that were due this run but couldn't be sent.
+unsent = 0
 
 
 def dashboard_url() -> str:
@@ -41,11 +46,17 @@ def send_email(to: list[str], subject: str, html_body: str) -> bool:
             json={"from": sender, "to": to, "subject": subject, "html": html_body},
             timeout=30,
         )
+    # The run logs are public (so is the repository): never log who an email was for, or the
+    # service's reply, which can quote the address.
     except httpx.HTTPError as e:  # not sent, but the other people's emails still can be
-        log.error("email to %s failed: %s", to, e)
+        log.error("an email failed: %s", type(e).__name__)
         return False
     if resp.status_code >= 300:
-        log.error("email to %s failed: %s %s", to, resp.status_code, resp.text[:500])
+        try:
+            reason = re.sub(r"[^a-z_]", "", str(resp.json().get("name")))[:60]
+        except (ValueError, AttributeError):
+            reason = ""
+        log.error("an email was refused: HTTP %s %s", resp.status_code, reason)
         return False
     return True
 
@@ -206,6 +217,7 @@ def subject_for(events: list[dict], prefix: str) -> str:
 
 def send_user_alerts(conn: psycopg.Connection, mode: str) -> int:
     """mode: 'immediate' or 'daily'. Returns the number of emails sent."""
+    global unsent
     lookback = IMMEDIATE_LOOKBACK if mode == "immediate" else DIGEST_LOOKBACK
     users = conn.execute(
         """select pr.id, pr.email from user_prefs up join profiles pr on pr.id = up.user_id
@@ -233,6 +245,8 @@ def send_user_alerts(conn: psycopg.Connection, mode: str) -> int:
                     )
             conn.commit()
             sent += 1
+        else:
+            unsent += 1
     return sent
 
 

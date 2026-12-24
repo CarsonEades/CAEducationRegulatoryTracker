@@ -71,6 +71,7 @@ def cmd_run(args) -> int:
             notify.send_health_alerts(results)
             if not args.no_email:
                 notify.send_user_alerts(conn, "immediate")
+                report_unsent()
         failed = [r for r in results if not r.ok and not r.skipped and not r.backing_off]
         return 1 if failed and len(failed) == len([r for r in results if not r.skipped]) else 0
     finally:
@@ -171,7 +172,17 @@ def print_matches(conn, posting_ids: list[int]) -> None:
 def cmd_digest(args) -> int:
     with connect() as conn:
         print(f"sent {notify.send_user_alerts(conn, 'daily')} digest email(s)")
-    return 0
+    # Fail, so GitHub tells the owner: a digest that quietly isn't sent went unnoticed for weeks.
+    return 1 if report_unsent() else 0
+
+
+def report_unsent() -> int:
+    if notify.unsent:
+        missing = [k for k in ("RESEND_API_KEY", "EMAIL_FROM") if not os.environ.get(k)]
+        why = (f"The {' and '.join(missing)} repository secret is missing or empty." if missing
+               else "See the log for the email service's error.")
+        print(f"::error title=Emails not sent::{notify.unsent} email(s) couldn't be sent. {why}", flush=True)
+    return notify.unsent
 
 
 def cmd_rematch(args) -> int:

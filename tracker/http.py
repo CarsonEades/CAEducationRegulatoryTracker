@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
 import os
 import time
 from dataclasses import dataclass
@@ -94,6 +95,21 @@ class BudgetExceeded(FetchError):
     """This run already made as many requests to the host as it allows."""
 
 
+def is_web_link(url: str | None) -> bool:
+    """An ordinary public web address: not "javascript:...", and not the machine we run on."""
+    try:
+        parts = urlsplit((url or "").strip())
+        host = (parts.hostname or "").rstrip(".").lower()
+    except ValueError:
+        return False
+    if parts.scheme.lower() not in ("http", "https") or not host or host == "localhost":
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." in host  # a name; "metadata" or "printer" isn't on the public web
+
+
 class Fetcher:
     def __init__(self, min_interval: float = 3.0, retries: int = 3, timeout: float = 45.0):
         self.min_interval = min_interval
@@ -108,8 +124,14 @@ class Fetcher:
             headers={"User-Agent": USER_AGENT},
             follow_redirects=True,
             timeout=timeout,
-            event_hooks={"response": [self._check_challenge]},
+            event_hooks={"request": [self._check_address], "response": [self._check_challenge]},
         )
+
+    @staticmethod
+    def _check_address(request: httpx.Request) -> None:
+        # Runs for every redirect too.
+        if not is_web_link(str(request.url)):
+            raise FetchError(f"HTTP 400 refused: {str(request.url)[:200]} isn't a public web address")
 
     @staticmethod
     def _check_challenge(resp: httpx.Response) -> None:
@@ -206,7 +228,7 @@ class Fetcher:
                 # A redirect loop, a garbled body or a malformed link: only this address is bad.
                 raise FetchError(f"{type(e).__name__} for {url}: {e}") from e
             except FetchError as e:
-                if isinstance(e, BlockedError) or "larger than" in str(e):
+                if isinstance(e, BlockedError) or "larger than" in str(e) or "refused:" in str(e):
                     raise  # retrying right away would only prolong a block
                 last = e
                 time.sleep(2 ** attempt)

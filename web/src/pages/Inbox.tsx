@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
 import type { Agency, PostingRow, Program } from "../types";
-import { StatusBadge, dateLabel, fmtDate, fmtDateTime, fmtTime, must, programPath, useLoad } from "../util";
+import { StatusBadge, dateLabel, fmtDate, fmtDateTime, fmtTime, must, person, programPath, useLoad } from "../util";
 import { setupMessage } from "./Transcripts";
 
 type View = "needs-review" | "recent" | "upcoming" | "keyword-hits" | "all";
@@ -117,7 +117,7 @@ export default function Inbox({ program, agencyFilter }: { program: Program; age
           {p.matched_keywords.map((k) => <span key={k} className="badge kw">{k}</span>)}
           {p.status === "reviewed" && (
             <span className="muted">
-              Reviewed by {p.last_reviewed_by_name || p.last_reviewed_by_email} {fmtDate(p.last_reviewed_at)}
+              Reviewed by {person({ display_name: p.last_reviewed_by_name, email: p.last_reviewed_by_email ?? "" })} {fmtDate(p.last_reviewed_at)}
             </span>
           )}
           {!!p.note_count && (

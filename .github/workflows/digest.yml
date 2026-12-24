@@ -6,6 +6,9 @@ on:
     - cron: "3 14 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   digest:
     runs-on: ubuntu-latest

@@ -267,6 +267,9 @@ def test_migrations_apply_on_top_of_hand_applied_schema(conn):
     # Undo the budget migration too (its enum value can't be removed; it's added with
     # "if not exists").
     conn.execute("drop view posting_status")
+    conn.execute("drop trigger on_auth_user_email_changed on auth.users")
+    conn.execute("drop trigger check_display_name on profiles")
+    conn.execute("drop function sync_profile_email, check_display_name")
     conn.execute("drop table transcripts, transcript_segments, transcript_hits")
     conn.execute("drop function transcript_second, transcript_pattern, rematch_transcripts, "
                  "search_transcripts, transcript_committees, transcript_stats, keyword_posting_counts")
@@ -289,7 +292,8 @@ def test_migrations_apply_on_top_of_hand_applied_schema(conn):
     later = ["20261031000001_paced_crawling.sql", "20261102000001_crawl_log_origin.sql",
              "20261105000001_posting_versions.sql", "20261113000001_publication_kind.sql",
              "20261113000002_budget.sql", "20261223000001_agenda_items_and_dates.sql",
-             "20261224000001_transcripts.sql", "20261225000001_review_fixes.sql"]
+             "20261224000001_transcripts.sql", "20261225000001_review_fixes.sql",
+             "20261226000001_security_fixes.sql"]
     assert migrate(conn) == later
     names = {r[0] for r in conn.execute("select name from schema_migrations")}
     assert names == {"20261030000001_init.sql", *later}

@@ -85,7 +85,7 @@ export interface Match {
 
 export interface Review {
   id: number;
-  user_id: string;
+  user_id: string | null;  // null: they left the team
   reviewed_at: string;
   note: string | null;
   profiles: { email: string; display_name: string | null } | null;
@@ -93,7 +93,7 @@ export interface Review {
 
 export interface Note {
   id: number;
-  user_id: string;
+  user_id: string | null;  // null: they left the team
   body: string;
   created_at: string;
   edited_at: string | null;
