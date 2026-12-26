@@ -345,6 +345,8 @@ A third program (`transcripts`), collected by `tracker/transcripts.py` for two a
 ### Security review (Dec 24, 2026)
 - **No email was sent from at least Nov 14 to Dec 24:** `RESEND_API_KEY` was blank, and the digest
   job still succeeded. Now a run with unsent email reports an error, and the digest fails.
+- **Email goes through a Gmail account** if `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` are set, because the
+  owner has no domain for Resend. The Daily digest workflow can send a test email.
 - **The repository and its run logs are public.** Never log email addresses or a service's full reply.
 - **Database permissions** (`20261226000001_security_fixes.sql`): signed-out visitors can call only
   `calendar_ics`. New functions aren't callable without signing in unless granted. The team can write

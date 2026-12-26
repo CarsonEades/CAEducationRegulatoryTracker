@@ -5,6 +5,11 @@ on:
     # 14:03 UTC = 7:03am Pacific (daylight time) / 6:03am (standard time).
     - cron: "3 14 * * *"
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Only send a test email to ADMIN_EMAILS"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +26,10 @@ jobs:
       - run: pip install .
       - env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
           DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
-        run: python -m tracker digest
+        run: python -m tracker ${{ inputs.test && 'test-email' || 'digest' }}
