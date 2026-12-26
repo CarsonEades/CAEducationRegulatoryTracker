@@ -1,6 +1,7 @@
 """Email alerts: immediate, daily digest, and scraper-health alerts to admins.
 
-Emails go through Resend (https://resend.com). Without RESEND_API_KEY nothing is
+Emails go through the tracker's own Gmail account (GMAIL_ADDRESS, GMAIL_APP_PASSWORD) or, with a
+verified domain, through Resend (RESEND_API_KEY, EMAIL_FROM). Without either, nothing is
 sent and nothing is marked as sent, so alerts are not lost while email is unset.
 """
 
@@ -10,10 +11,15 @@ import html
 import logging
 import os
 import re
+import smtplib
+import ssl
 from collections import defaultdict
+from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid
 
 import httpx
 import psycopg
+from bs4 import BeautifulSoup
 
 log = logging.getLogger(__name__)
 
@@ -27,27 +33,74 @@ DIGEST_LOOKBACK = "3 days"
 
 # Emails that were due this run but couldn't be sent.
 unsent = 0
+problem = ""  # what to do about it, if known
 
 
 def dashboard_url() -> str:
     return os.environ.get("DASHBOARD_URL", "").rstrip("/")
 
 
+def missing_settings() -> list[str]:
+    """Email settings that still have to be filled in; empty if email can be sent."""
+    gmail = [k for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD") if not os.environ.get(k, "").strip()]
+    resend = [k for k in ("RESEND_API_KEY", "EMAIL_FROM") if not os.environ.get(k, "").strip()]
+    if not gmail or not resend:
+        return []
+    # Resend with only its address missing is nearly set up; otherwise suggest Gmail.
+    return resend if len(gmail) == 2 and "RESEND_API_KEY" not in resend else gmail
+
+
 def send_email(to: list[str], subject: str, html_body: str) -> bool:
-    key = os.environ.get("RESEND_API_KEY")
-    sender = os.environ.get("EMAIL_FROM")
-    if not key or not sender:
-        log.warning("RESEND_API_KEY / EMAIL_FROM not set; not sending %r", subject)
+    """Send through the tracker's Gmail account if it's set up, otherwise through Resend."""
+    if missing_settings():
+        log.warning("email isn't set up; not sending %r", subject)
         return False
+    if os.environ.get("GMAIL_ADDRESS", "").strip() and os.environ.get("GMAIL_APP_PASSWORD", "").strip():
+        return _send_gmail(to, subject, html_body)
+    return _send_resend(to, subject, html_body)
+
+
+# The run logs are public (so is the repository): never log who an email was for, or the
+# service's reply, which can quote the address.
+
+def _send_gmail(to: list[str], subject: str, html_body: str) -> bool:
+    global problem
+    address = os.environ["GMAIL_ADDRESS"].strip()
+    message = EmailMessage()
+    message["From"] = formataddr(("Agency Tracker", address))
+    message["To"] = ", ".join(to)
+    message["Subject"] = " ".join(subject.split())
+    message["Date"] = formatdate()
+    message["Message-ID"] = make_msgid(domain=address.rpartition("@")[2] or None)
+    message.set_content(BeautifulSoup(html_body, "html.parser").get_text("\n", strip=True))
+    message.add_alternative(html_body, subtype="html")
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30,
+                              context=ssl.create_default_context()) as server:
+            # Google shows app passwords in groups of four; the spaces aren't part of it.
+            server.login(address, "".join(os.environ["GMAIL_APP_PASSWORD"].split()))
+            refused = server.send_message(message)
+    except smtplib.SMTPAuthenticationError:
+        problem = ("Gmail didn't accept the sign-in. Check GMAIL_ADDRESS, and that GMAIL_APP_PASSWORD is an "
+                   "app password for that account, not its normal password.")
+        log.error("an email failed: Gmail refused the sign-in")
+        return False
+    except (smtplib.SMTPException, OSError) as e:
+        log.error("an email failed: %s %s", type(e).__name__, getattr(e, "smtp_code", ""))
+        return False
+    if refused:
+        log.error("an email was refused for %d of %d addresses", len(refused), len(to))
+    return not refused
+
+
+def _send_resend(to: list[str], subject: str, html_body: str) -> bool:
     try:
         resp = httpx.post(
             "https://api.resend.com/emails",
-            headers={"Authorization": f"Bearer {key}"},
-            json={"from": sender, "to": to, "subject": subject, "html": html_body},
+            headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY'].strip()}"},
+            json={"from": os.environ["EMAIL_FROM"], "to": to, "subject": subject, "html": html_body},
             timeout=30,
         )
-    # The run logs are public (so is the repository): never log who an email was for, or the
-    # service's reply, which can quote the address.
     except httpx.HTTPError as e:  # not sent, but the other people's emails still can be
         log.error("an email failed: %s", type(e).__name__)
         return False
@@ -59,6 +112,20 @@ def send_email(to: list[str], subject: str, html_body: str) -> bool:
         log.error("an email was refused: HTTP %s %s", resp.status_code, reason)
         return False
     return True
+
+
+def send_test() -> bool:
+    """A short email to ADMIN_EMAILS, to check the settings."""
+    global unsent
+    ok = send_email(admin_emails(), "Agency tracker: test email",
+                    "<p style='font-family:sans-serif'>Email from the tracker is working.</p>"
+                    f"<p style='font-family:sans-serif'><a href='{html.escape(dashboard_url())}'>Open the tracker</a></p>")
+    unsent += not ok
+    return ok
+
+
+def admin_emails() -> list[str]:
+    return [a.strip() for a in os.environ.get("ADMIN_EMAILS", "").split(",") if a.strip()]
 
 
 def pending_events(conn: psycopg.Connection, user_id, lookback: str) -> list[dict]:
@@ -255,7 +322,8 @@ def send_health_alerts(results) -> None:
     from tracker.agencies import BY_ID
     from tracker.pipeline import FAILURE_ALERT_THRESHOLD
 
-    admins = [a.strip() for a in os.environ.get("ADMIN_EMAILS", "").split(",") if a.strip()]
+    global unsent
+    admins = admin_emails()
     broken = [r for r in results if r.consecutive_failures == FAILURE_ALERT_THRESHOLD]
     if not admins or not broken:
         return
@@ -263,7 +331,7 @@ def send_health_alerts(results) -> None:
         f"<li><b>{html.escape(BY_ID[r.agency_id].name)}</b>: {html.escape(r.error or '')}</li>"
         for r in broken
     )
-    send_email(
+    unsent += not send_email(
         admins,
         f"Agency tracker: {len(broken)} scraper(s) failing",
         f"<p style='font-family:sans-serif'>These agencies have failed "

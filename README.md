@@ -205,7 +205,16 @@ runner is no longer used.
 private calendar link stop working. Their reviews, notes and keywords stay, shown as "a former team
 member".
 
-### 2. Resend (email, free tier)
+### 2. Email
+**Without a domain: Gmail.** Create a Gmail account just for the tracker, turn on 2-Step Verification, and
+create an app password at https://myaccount.google.com/apppasswords. Add the repository secrets
+`GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`. Don't use a personal account: an app password can open its
+whole mailbox.
+
+To check it, run **Actions → Daily digest → Run workflow** with "Only send a test email" ticked. It goes to
+`ADMIN_EMAILS`.
+
+**With a domain: Resend** (used only if the Gmail secrets aren't set).
 Create an account at https://resend.com, verify a sending domain (or use their test sender
 while trying it out), and create an API key. If an email is due and can't be sent, the **Daily digest**
 run fails, so GitHub tells you.
@@ -213,7 +222,8 @@ run fails, so GitHub tells you.
 ### 3. GitHub repository
 1. Push this code to a GitHub repo.
 2. **Settings → Secrets and variables → Actions**, then add:
-   - **Secrets:** `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM` (e.g.
+   - **Secrets:** `DATABASE_URL`, `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` (or, with Resend,
+     `RESEND_API_KEY` and `EMAIL_FROM`, e.g.
      `Agency Tracker <tracker@yourdomain.org>`), `ADMIN_EMAILS` (comma-separated).
    - **Variables:** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DASHBOARD_URL` (e.g.
      `https://yourorg.github.io/ca-ed-tracker`), and optionally `TRACKER_USER_AGENT` with a

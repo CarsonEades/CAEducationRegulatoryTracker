@@ -211,4 +211,4 @@ def test_email_problems_are_loud_but_do_not_name_people(conn, fetcher, monkeypat
     assert "secret.person" not in logged
     monkeypatch.delenv("RESEND_API_KEY")
     cli.report_unsent()
-    assert "RESEND_API_KEY repository secret is missing" in capsys.readouterr().out
+    assert "Missing or empty repository secret: GMAIL_ADDRESS, GMAIL_APP_PASSWORD" in capsys.readouterr().out

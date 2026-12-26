@@ -169,6 +169,15 @@ def print_matches(conn, posting_ids: list[int]) -> None:
         print(f"  {agency} | {title[:60]} | {term} in {source}: {snippet[:140]}")
 
 
+def cmd_test_email(args) -> int:
+    if not notify.admin_emails():
+        print("::error title=No test email::The ADMIN_EMAILS repository secret is missing or empty.")
+        return 1
+    if notify.send_test():
+        print(f"::notice title=Test email sent::Sent to the {len(notify.admin_emails())} address(es) in ADMIN_EMAILS.")
+    return 1 if report_unsent() else 0
+
+
 def cmd_digest(args) -> int:
     with connect() as conn:
         print(f"sent {notify.send_user_alerts(conn, 'daily')} digest email(s)")
@@ -178,9 +187,9 @@ def cmd_digest(args) -> int:
 
 def report_unsent() -> int:
     if notify.unsent:
-        missing = [k for k in ("RESEND_API_KEY", "EMAIL_FROM") if not os.environ.get(k)]
-        why = (f"The {' and '.join(missing)} repository secret is missing or empty." if missing
-               else "See the log for the email service's error.")
+        missing = notify.missing_settings()
+        why = (f"Missing or empty repository secret: {', '.join(missing)}." if missing
+               else notify.problem or "See the log for the email service's error.")
         print(f"::error title=Emails not sent::{notify.unsent} email(s) couldn't be sent. {why}", flush=True)
     return notify.unsent
 
@@ -226,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     r.set_defaults(func=cmd_run)
 
     sub.add_parser("digest", help="send the daily digest emails").set_defaults(func=cmd_digest)
+    sub.add_parser("test-email", help="send a test email to ADMIN_EMAILS").set_defaults(func=cmd_test_email)
     sub.add_parser("rematch", help="re-run all keywords over stored text").set_defaults(func=cmd_rematch)
     sub.add_parser("sync-agencies", help="write the agency list to the database").set_defaults(func=cmd_sync)
 
