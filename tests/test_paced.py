@@ -301,8 +301,10 @@ def test_migrations_apply_on_top_of_hand_applied_schema(conn):
     assert conn.execute("select to_regclass('public.crawl_log') is not null").fetchone()[0]
 
 
-def test_unreadable_list_does_not_hold_up_other_agencies(conn, cde_fetcher):
-    # As in January, before CDE makes the new year's CPAG page.
+def test_unreadable_list_does_not_hold_up_other_agencies(conn, cde_fetcher, monkeypatch):
+    from tracker.scrapers.cde import CPAG
+
+    monkeypatch.setattr(CPAG, "previous_listing_url", None)  # no fallback page: a plain failure
     clock = Clock()
     for _ in range(4):
         run(conn, cde_fetcher, clock, agencies=("cpag", "sbe"))
@@ -312,6 +314,40 @@ def test_unreadable_list_does_not_hold_up_other_agencies(conn, cde_fetcher):
     clock.advance(hours=24)
     run(conn, cde_fetcher, clock, agencies=("cpag", "sbe"))
     assert "cpag" in cde_fetcher.requests[-1]  # tried again a day later
+
+
+def test_new_years_cpag_page_not_posted_yet_reads_last_years(conn, cde_fetcher, monkeypatch):
+    from tracker.scrapers.cde import CPAG
+
+    new = "https://www.cde.ca.gov/be/cc/cp/cpag2027agendas.asp"
+    old = "https://www.cde.ca.gov/be/cc/cp/cpag2026agendas.asp"
+    monkeypatch.setattr(CPAG, "listing_url", new)
+    monkeypatch.setattr(CPAG, "previous_listing_url", old)
+    cde_fetcher.pages[old] = ((FIX / "cpag/cpag2026agendas.html").read_bytes(), "text/html")
+    clock = Clock()
+    r = run(conn, cde_fetcher, clock, agencies=("cpag",))["cpag"]
+    # Not a failure: a note, and no failure count toward the admin alert.
+    assert r.ok and not r.error and "isn't posted yet (cpag2027agendas.asp)" in r.note
+    assert conn.execute("select consecutive_failures from agencies where id = 'cpag'").fetchone()[0] == 0
+    clock.advance(hours=2)
+    r = run(conn, cde_fetcher, clock, agencies=("cpag",))["cpag"]
+    assert cde_fetcher.requests == [new, old] and r.note.startswith("read the meeting list (2 meetings")
+
+    def next_list_request():
+        # The listed meetings' agendas come first; then the list is due again.
+        for _ in range(4):
+            clock.advance(hours=25)
+            r = run(conn, cde_fetcher, clock, agencies=("cpag",))["cpag"]
+            if cde_fetcher.requests[-1] in (new, old):
+                return cde_fetcher.requests[-1], r
+        raise AssertionError("the list was never read again")
+
+    assert next_list_request()[0] == new  # a day later, this year's page is tried first
+    # Once CDE posts it, it's read, and last year's is no longer used.
+    cde_fetcher.pages[new] = cde_fetcher.pages[old]
+    url, r = next_list_request()
+    assert url == new and r.note.startswith("read the meeting list")
+    assert next_list_request()[0] == new
 
 
 def test_list_that_stops_working_does_not_hold_up_other_agencies(conn, cde_fetcher):

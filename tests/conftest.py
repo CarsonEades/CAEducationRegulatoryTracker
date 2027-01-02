@@ -66,11 +66,11 @@ class FakeFetcher:
         self.requests: list[str] = []
 
     def get(self, url: str):
-        from tracker.http import FetchError
+        from tracker.http import NotFound
 
         self.requests.append(url)
         if url not in self.pages:
-            raise FetchError(f"HTTP 404 for {url}")
+            raise NotFound(f"HTTP 404 for {url}")
         body, ctype = self.pages[url]
         return FakeResponse(body.encode() if isinstance(body, str) else body, ctype)
 

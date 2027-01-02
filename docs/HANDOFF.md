@@ -215,9 +215,16 @@ GitHub Actions (cron) → Python scrapers → Supabase Postgres ← React dashbo
   handled). That agenda's date comes from the "Event Details" box on its page.
 - **OPSC:** includes meetings that don't have documents yet (e.g. webinars), so they're flagged
   early. The OPSC Online workshops accordion is skipped.
-- **CPAG:** has one list page per year (`cpag{YEAR}agendas.asp`). In January it fails until CDE
-  creates the new year's page. The fixtures were uploaded by the owner, because CDE blocked
-  the agent's attempts to fetch them.
+- **CPAG:** has one list page per year (`cpag{YEAR}agendas.asp`). Until CDE creates the new
+  year's page in January, a 404 on it is a note, not a failure: the next run reads last year's
+  page (`previous_listing_url`), and the new one is tried again after the 24h list refresh
+  (`listing_missing` in `crawl_state`). Before Jan 2027 this counted as a failure every day.
+  The fixtures were uploaded by the owner, because CDE blocked the agent's attempts to fetch them.
+- **CalSTRS:** the meetings list shows one year per page (`/board-meetings?year=2027`, the current
+  year by default), so this year's and last year's are both read. On Jan 1, 2027 the default
+  switched to an empty 2027 list and the scraper found nothing until this was handled.
+- **Year rollover in general:** FPPC (mid-December), CalSTRS and CPAG (January) all broke at the
+  turn of the year. Check every agency in the first days of January.
 
 ## Budget tracking (added Nov 13, 2026)
 

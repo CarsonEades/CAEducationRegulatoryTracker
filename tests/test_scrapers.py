@@ -164,6 +164,21 @@ def test_calstrs_listing_and_meeting():
     assert (docs[0].label, docs[0].item_index) == ("Item 01", 0)
 
 
+def test_calstrs_reads_this_and_last_years_meetings():
+    # In January the default list (this year) has no meetings yet; last year's are on ?year=.
+    from tests.conftest import FakeFetcher
+    from tracker.scrapers.calstrs import LISTING, CalSTRS
+
+    fetcher = FakeFetcher({
+        f"{LISTING}?year=2027": ((FIX / "calstrs/board-meetings-2027-empty.html").read_bytes(), "text/html"),
+        f"{LISTING}?year=2026": ((FIX / "calstrs/board-meetings.html").read_bytes(), "text/html"),
+    })
+    meetings = CalSTRS().meetings(fetcher, today=dt.date(2027, 1, 2))
+    assert len(meetings) == 6
+    assert meetings["https://www.calstrs.com/2026-11-03-board-meeting-november-2026"] == dt.date(2026, 11, 3)
+    assert fetcher.requests == [f"{LISTING}?year=2027", f"{LISTING}?year=2026"]
+
+
 def test_sbe_listing_and_agenda():
     from tracker.scrapers.cde import SBE, parse_agenda_page
 

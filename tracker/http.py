@@ -87,6 +87,10 @@ class FetchError(Exception):
     pass
 
 
+class NotFound(FetchError):
+    """HTTP 404: the page isn't there (yet)."""
+
+
 class BlockedError(FetchError):
     """The site answered with a bot-protection challenge instead of the page."""
 
@@ -223,7 +227,8 @@ class Fetcher:
                 time.sleep(2 ** attempt)
                 continue
             except httpx.HTTPStatusError as e:
-                raise FetchError(f"HTTP {e.response.status_code} for {url}") from e
+                error = NotFound if e.response.status_code == 404 else FetchError
+                raise error(f"HTTP {e.response.status_code} for {url}") from e
             except (httpx.HTTPError, httpx.InvalidURL) as e:
                 # A redirect loop, a garbled body or a malformed link: only this address is bad.
                 raise FetchError(f"{type(e).__name__} for {url}: {e}") from e

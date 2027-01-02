@@ -1,5 +1,6 @@
 """CalSTRS Teachers' Retirement Board meetings. Each meeting page has one
-accordion per committee, listing its items and documents."""
+accordion per committee, listing its items and documents. The meetings list shows one year
+per page (?year=2027), so this year's and last year's are both read."""
 
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ class CalSTRS(Scraper):
 
     def fetch(self, fetcher: Fetcher) -> list[Posting]:
         postings = []
-        for url, date in self.parse_listing(fetcher.get(LISTING).content):
+        for url, date in self.meetings(fetcher).items():
             if not needs_details(date):
                 postings.append(Posting(external_key=url.rsplit("/", 1)[-1],
                                         title=f"Teachers' Retirement Board Meeting - {long_date(date)}",
@@ -42,6 +43,17 @@ class CalSTRS(Scraper):
                 documents=docs,
             ))
         return postings
+
+    def meetings(self, fetcher: Fetcher, today: dt.date | None = None) -> dict[str, dt.date]:
+        """Meetings listed for this year and last year. The list page shows one year at a
+        time (the current one by default), so in January this year's is empty and last
+        year's meetings, still being re-checked, are only on ?year=<last year>."""
+        year = (today or dt.date.today()).year
+        found: dict[str, dt.date] = {}
+        for y in (year, year - 1):
+            for url, date in self.parse_listing(fetcher.get(f"{LISTING}?year={y}").content):
+                found.setdefault(url, date)
+        return found
 
     def parse_listing(self, html: bytes):
         soup = BeautifulSoup(html, "html.parser")

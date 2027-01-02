@@ -50,7 +50,7 @@ from dataclasses import dataclass
 import psycopg
 from psycopg.types.json import Jsonb
 
-from tracker.http import BlockedError, BudgetExceeded, Fetcher, FetchError
+from tracker.http import BlockedError, BudgetExceeded, Fetcher, FetchError, NotFound
 from tracker.models import Posting
 from tracker.scrapers.cde import ACCS, CPAG, SBE, parse_agenda_page
 
@@ -116,7 +116,14 @@ def choose_task(state: dict, agency_ids: list[str], today: dt.date, now: dt.date
         return Task(agency_ids[0], "listing", CDE_AGENCIES[agency_ids[0]].listing_url, due=False)
 
     def listing(a):
-        return Task(a, "listing", CDE_AGENCIES[a].listing_url)
+        # This year's page wasn't there at the last try (CPAG in January): read last year's
+        # until it's time to try again.
+        cls = CDE_AGENCIES[a]
+        missing = state.get("listing_missing", {}).get(a)
+        if (cls.previous_listing_url and missing and missing["url"] == cls.listing_url
+                and not _older_than(missing["at"], now, _refresh_hours(a))):
+            return Task(a, "listing", cls.previous_listing_url)
+        return Task(a, "listing", cls.listing_url)
 
     # A list that couldn't be read (CPAG's in January, before CDE makes the new year's page)
     # waits its usual refresh time, so it doesn't take every run from the other agencies.
@@ -297,7 +304,19 @@ def run_cde(conn: psycopg.Connection, fetcher: Fetcher, agency_ids: list[str],
                 consecutive_failures=failures, backing_off=True)
             break
         except FetchError as e:
-            _log_request(conn, task.url, t, "error", str(e)[:500])
+            gap = _log_request(conn, task.url, t, "error", str(e)[:500])
+            cls = CDE_AGENCIES[task.agency_id]
+            if (isinstance(e, NotFound) and task.kind == "listing" and cls.previous_listing_url
+                    and task.url == cls.listing_url):
+                # This year's page isn't up yet (CPAG in January). Expected, not a failure:
+                # the next run reads last year's page, and this one is tried again in a day.
+                state.setdefault("listing_missing", {})[task.agency_id] = {"url": task.url, "at": t.isoformat()}
+                r.skipped = False
+                _add_note(r, f"this year's meeting page isn't posted yet ({task.url.rsplit('/', 1)[-1]}); "
+                             f"reading last year's until it is ({_gap_text(gap)})")
+                save_state(conn, state)
+                conn.commit()
+                break
             # Don't pick the same broken page or file again on every run.
             if task.kind == "listing":
                 state.setdefault("listing_failed", {})[task.agency_id] = t.isoformat()
@@ -333,6 +352,8 @@ def run_cde(conn: psycopg.Connection, fetcher: Fetcher, agency_ids: list[str],
                 r.unchanged += 1
             _mark_success(conn, task.agency_id)
         elif task.kind == "listing":
+            if task.url == CDE_AGENCIES[task.agency_id].listing_url:
+                state.get("listing_missing", {}).pop(task.agency_id, None)
             meetings = [[k, u, label, d.isoformat() if d else None]
                         for k, u, label, d in scraper.parse_listing(resp.content)]
             state.get("listing_failed", {}).pop(task.agency_id, None)

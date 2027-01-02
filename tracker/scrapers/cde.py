@@ -73,6 +73,9 @@ def parse_agenda_page(html: bytes, url: str) -> tuple[list[Item], list[DocLink]]
 class _CDEAgency(Scraper):
     listing_url: str
     title_prefix: str
+    # For a list kept on a page per year: last year's page, read while this year's
+    # doesn't exist yet (see tracker/paced.py).
+    previous_listing_url: str | None = None
 
     def fetch(self, fetcher: Fetcher) -> list[Posting]:
         postings = []
@@ -137,9 +140,10 @@ class ACCS(_CDEAgency):
 @register
 class CPAG(_CDEAgency):
     agency_id = "cpag"
-    # One list page per year. (Early in January, before CDE creates the new
-    # year's page, this fails until it exists.)
+    # One list page per year. Early in January, before CDE creates the new year's page,
+    # last year's is read instead, and the new one is tried again each day.
     listing_url = f"{BASE}/be/cc/cp/cpag{dt.date.today().year}agendas.asp"
+    previous_listing_url = f"{BASE}/be/cc/cp/cpag{dt.date.today().year - 1}agendas.asp"
     title_prefix = "California Practitioners Advisory Group Meeting"
 
     def parse_listing(self, html):
